@@ -32,7 +32,7 @@ from geomfitty import fit3d, geom3d
 
 # Set the values of the boolean flags used to control the program flow.
 SAVE_OUTPUT_FLAG = False  # Save the transformed .out files / Don't save them
-SUBSET_FLAG = False  # Specify a subset of the complete raw .out file data set / Use the complete dataset
+SUBSET_FLAG = True  # Specify a subset of the complete raw .out file data set / Use the complete dataset
 
 INDIV_FRAME_ROTMAT_FLAG = False  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
 
@@ -759,14 +759,15 @@ if __name__ == "__main__":
             for j in range(i):
                 p1 = local_coordinates_for_aoi[i]
                 p2 = local_coordinates_for_aoi[j]
-                value = (
-                        ((abs(p1[2] - p2[2]) + 100) / (abs(p1[1] - p2[1]) + 1))
-                        * (norm_result[i] + norm_result[j])
-                        * (
-                                (np.max(local_visible_counter) + np.max(local_visible_counter))
-                                / (local_visible_counter[i] + local_visible_counter[j])
-                        )
-                )
+                # value = (
+                #         ((abs(p1[2] - p2[2]) + 100) / (abs(p1[1] - p2[1]) + 1))
+                #         * (norm_result[i] + norm_result[j])
+                #         * (
+                #                 (np.max(local_visible_counter) + np.max(local_visible_counter))
+                #                 / (local_visible_counter[i] + local_visible_counter[j])
+                #         )
+                # )
+                value = -abs(p1[1] - p2[1]) + 10 * abs(p1[2] - p2[2])
 
                 for k in range(0, N_TOR_POINT_PAIRS):
                     if value < current_best_value_list[k]:
@@ -811,34 +812,34 @@ if __name__ == "__main__":
     print("\r", "Step 4/5: Search points for rotor blade torsion calculation...  100 %")
 
     fig4 = plt.figure(figsize=(10, 10))
-    ax4 = plt.axes(projection='3d')
+    ax4 = plt.axes()
     ax4.grid()
+    colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
 
     for aoi_index in range(len(available_aoi_ids)):
+        c_i = 0
         for i in range(0, len(index_array[aoi_index]), 2):
             index_start = index_array[aoi_index, i]
             index_end = index_array[aoi_index, i + 1]
-            ax4.plot([coordinates_f0[index_start][0], coordinates_f0[index_end][0]],
-                     [coordinates_f0[index_start][1], coordinates_f0[index_end][1]],
-                     zs=[coordinates_f0[index_start][2], coordinates_f0[index_end][2]], label=None)
-            ax4.scatter([coordinates_f0[index_start][0]],
-                        [coordinates_f0[index_start][1]],
-                        zs=[coordinates_f0[index_start][2]], s=80, marker="o")
-            ax4.scatter([coordinates_f0[index_end][0]],
-                        [coordinates_f0[index_end][1]],
-                        zs=[coordinates_f0[index_end][2]], s=80, marker="x")
 
-    ax4.scatter(coordinates_f0[found_indices].T[0], coordinates_f0[found_indices].T[1],
-                coordinates_f0[found_indices].T[2], c='b',
+            color = colors[c_i % 10]
+
+            ax4.plot([coordinates_f0[index_start][1], coordinates_f0[index_end][1]],
+                     [coordinates_f0[index_start][2], coordinates_f0[index_end][2]], label=None, color=color)
+            ax4.scatter([coordinates_f0[index_start][1]],
+                        [coordinates_f0[index_start][2]], s=80, marker="o", color=color)
+            ax4.scatter([coordinates_f0[index_end][1]],
+                        [coordinates_f0[index_end][2]], s=80, marker="x", color=color)
+            c_i += 1
+    ax4.scatter(coordinates_f0[found_indices].T[1], coordinates_f0[found_indices].T[2], c='b',
                 alpha=.35, s=5)
 
     handles, labels = ax4.get_legend_handles_labels()
     ax4.legend(handles[1:2], labels[1:2])
 
     ax4.set_title("Points used for Torsion Calculation")
-    ax4.set_xlabel("x")
-    ax4.set_ylabel("y")
-    ax4.set_zlabel("z")
+    ax4.set_xlabel("y")
+    ax4.set_ylabel("z")
     ax4.set_aspect("equal")
 
     # ------------------------------------------------------------------------------------------------------------------
@@ -859,7 +860,8 @@ if __name__ == "__main__":
     found_array_first_frame = found_array_f0[indices_of_inner_subsets]
     coordinates_first_frame = coordinates_f0[indices_of_inner_subsets]
     coordinates_first_frame = np.dot(
-        rotation_matrix_f0, (coordinates_first_frame - circle_center).T #FIXME TODO: AQUÍ CMbién también el circle center
+        rotation_matrix_f0, (coordinates_first_frame - circle_center).T
+        # FIXME TODO: Aquí también cambié el circle center
     ).T
 
     print("\r", "Step 5/5: Store adjusted measurement points...", end="")
@@ -886,8 +888,6 @@ if __name__ == "__main__":
                 np.max(two_d_coordinates.T[1]) - two_d_coordinates.T[1][aoi_id],
             ),
         )
-
-    plt.show()
 
     # If not existent already, create the folders needed to store the processed .out files.
     if not os.path.isdir(out_file_dir + "/koordNachGL/"):
@@ -951,7 +951,7 @@ if __name__ == "__main__":
                 file_path_queue,
                 output_path1,
                 output_path2,
-                -circle_center, #FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
+                -circle_center,  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
                 rotation_matrix_list,
                 aoi_ids_near_center,
                 found_array_first_frame,
@@ -1001,13 +1001,6 @@ if __name__ == "__main__":
 
         good_points_data[file_counter] = data[:, 0]
         good_points_torsion[file_counter] = data[:, 1:]
-        print(
-            "\r",
-            "Step 5/5: Store adjusted measurement points... ",
-            int((i / (2 * N_TOR_POINT_PAIRS)) * 100),
-            "%",
-            end="",
-        )
 
     put_to_queue_process.join()
     for worker in workers:
@@ -1105,6 +1098,19 @@ if __name__ == "__main__":
                     sep=";",
                     decimal=",",
                 )
+        print(
+            "\r",
+            "Step 5/5: Store adjusted measurement points... ",
+            int((i / (2 * N_TOR_POINT_PAIRS)) * 100),
+            "%",
+            end="",
+        )
 
     print("\r", "Step 5/5: Store adjusted measurement points...  100 %")
-    # exit()
+
+    # plt.close(fig1)
+    # plt.close(fig2)
+    # plt.close(fig3)
+    # plt.close(fig4)
+    # plt.close(fig5)
+    plt.show()
