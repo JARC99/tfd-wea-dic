@@ -34,7 +34,7 @@ from geomfitty import fit3d, geom3d
 SAVE_OUTPUT_FLAG = False  # Save the transformed .out files / Don't save them
 SUBSET_FLAG = True  # Specify a subset of the complete raw .out file data set / Use the complete dataset
 
-INDIV_FRAME_ROTMAT_FLAG = False  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
+INDIV_FRAME_ROTMAT_FLAG = True  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
 
 BLADE_PITCH_CORR_FLAG = False  # Use a pitch angle time-series to eliminate the pitch angle of ech blade
 
@@ -677,7 +677,7 @@ if __name__ == "__main__":
         for worker in workers:
             worker.join()
 
-        circle_center = circle_center_f0
+        #circle_center = circle_center_f0
 
         print("\r", "Step 3.5/5: Calculate individual rotation matrices to correct yaw...  100 %")
 
@@ -686,7 +686,7 @@ if __name__ == "__main__":
             out_file_list
         )
 
-    rotation_matrix_f0 = rotation_matrix_list[0]
+    rotation_matrix_f0 = rotation_matrix_ave#rotation_matrix_list[0]
 
     # Rotate the points obtained from all the frame to visualize them.
     coordinates_pt_trckd = np.dot(rotation_matrix_ave, (coordinates_pt_trckd - circle_center).T).T
