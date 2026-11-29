@@ -36,7 +36,7 @@ SUBSET_FLAG = True  # Specify a subset of the complete raw .out file data set / 
 
 INDIV_FRAME_ROTMAT_FLAG = False  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
 
-BLADE_PITCH_CORR_FLAG = False  # Use a pitch angle time-series to eliminate the pitch angle of ech blade
+BLADE_PITCH_CORR_FLAG = True  # Use a pitch angle time-series to eliminate the pitch angle of ech blade
 
 # Specify the number of processors used to read and write on the files.
 N_PROCESSES = 12
