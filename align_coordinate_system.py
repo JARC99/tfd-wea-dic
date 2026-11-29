@@ -78,12 +78,12 @@ variables_export_name_csv_file = [
 ]
 
 if __name__ == "__main__":
-    out_file_dir = "/mnt/Acer SSD/Messung21_A"  # easygui.diropenbox("Select the folder containing the .out files")
+    out_file_dir = easygui.diropenbox("Select the folder containing the .out files")
     print("Directory containing the .out files: ", out_file_dir)
     out_file_list = sorted(glob.glob(out_file_dir + "/*.out"))
 
     if SUBSET_FLAG:
-        subset_size = 500  # int(input(f"Specify how many files should be considered (must be <= {len(out_file_list)}): "))
+        subset_size = int(input(f"Specify how many files should be considered (must be <= {len(out_file_list)}): "))
         if subset_size <= len(out_file_list):
             out_file_list = out_file_list[:subset_size]
         else:
@@ -759,14 +759,15 @@ if __name__ == "__main__":
             for j in range(i):
                 p1 = local_coordinates_for_aoi[i]
                 p2 = local_coordinates_for_aoi[j]
-                value = (
-                        ((abs(p1[2] - p2[2]) + 100) / (abs(p1[1] - p2[1]) + 1))
-                        * (norm_result[i] + norm_result[j])
-                        * (
-                                (np.max(local_visible_counter) + np.max(local_visible_counter))
-                                / (local_visible_counter[i] + local_visible_counter[j])
-                        )
-                )
+                # value = (
+                #         ((abs(p1[2] - p2[2]) + 100) / (abs(p1[1] - p2[1]) + 1))
+                #         * (norm_result[i] + norm_result[j])
+                #         * (
+                #                 (np.max(local_visible_counter) + np.max(local_visible_counter))
+                #                 / (local_visible_counter[i] + local_visible_counter[j])
+                #         )
+                # )
+                value = -abs(p1[1] - p2[1]) + 10 * abs(p1[2] - p2[2])
 
                 for k in range(0, N_TOR_POINT_PAIRS):
                     if value < current_best_value_list[k]:
@@ -810,38 +811,6 @@ if __name__ == "__main__":
 
     print("\r", "Step 4/5: Search points for rotor blade torsion calculation...  100 %")
 
-    # fig4 = plt.figure(figsize=(10, 10))
-    # ax4 = plt.axes(projection='3d')
-    # ax4.grid()
-
-    # for aoi_index in range(len(available_aoi_ids)):
-    #     for i in range(0, len(index_array[aoi_index]), 2):
-    #         index_start = index_array[aoi_index, i]
-    #         index_end = index_array[aoi_index, i + 1]
-    #         ax4.plot([coordinates_f0[index_start][0], coordinates_f0[index_end][0]],
-    #                  [coordinates_f0[index_start][1], coordinates_f0[index_end][1]],
-    #                  zs=[coordinates_f0[index_start][2], coordinates_f0[index_end][2]], label=None)
-    #         ax4.scatter([coordinates_f0[index_start][0]],
-    #                     [coordinates_f0[index_start][1]],
-    #                     zs=[coordinates_f0[index_start][2]], s=80, marker="o")
-    #         ax4.scatter([coordinates_f0[index_end][0]],
-    #                     [coordinates_f0[index_end][1]],
-    #                     zs=[coordinates_f0[index_end][2]], s=80, marker="x")
-    #
-    # ax4.scatter(coordinates_f0[found_indices].T[0], coordinates_f0[found_indices].T[1],
-    #             coordinates_f0[found_indices].T[2], c='b',
-    #             alpha=.35, s=5)
-
-    #
-    # handles, labels = ax4.get_legend_handles_labels()
-    # ax4.legend(handles[1:2], labels[1:2])
-    #
-    # ax4.set_title("Points used for Torsion Calculation")
-    # ax4.set_xlabel("x")
-    # ax4.set_ylabel("y")
-    # ax4.set_zlabel("z")
-    # ax4.set_aspect("equal")
-
     fig4 = plt.figure(figsize=(10, 10))
     ax4 = plt.axes()
     ax4.grid()
@@ -871,7 +840,6 @@ if __name__ == "__main__":
     ax4.set_title("Points used for Torsion Calculation")
     ax4.set_xlabel("y")
     ax4.set_ylabel("z")
-    # ax4.set_zlabel("z")
     ax4.set_aspect("equal")
 
     # ------------------------------------------------------------------------------------------------------------------
@@ -1139,4 +1107,10 @@ if __name__ == "__main__":
         )
 
     print("\r", "Step 5/5: Store adjusted measurement points...  100 %")
+
+    # plt.close(fig1)
+    # plt.close(fig2)
+    # plt.close(fig3)
+    # plt.close(fig4)
+    # plt.close(fig5)
     plt.show()
