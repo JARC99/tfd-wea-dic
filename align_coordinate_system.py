@@ -2,7 +2,7 @@ import glob
 import math
 import os
 from multiprocessing import Process, Queue, Semaphore
-
+import shutil
 import easygui
 import matplotlib.pyplot as plt
 import numpy as np
@@ -460,9 +460,11 @@ if __name__ == "__main__":
         for worker in workers:
             worker.join()
 
-        out_file_list = sorted(glob.glob(pitch_corrected_dir + "/*.out"))
+        wo_pitch_out_file_list = sorted(glob.glob(pitch_corrected_dir + "/*.out"))
 
         print("\r", "Step 1.5/5: Remove pitch angle from the individual blades... 100 % ")
+    else:
+        wo_pitch_out_file_list = out_file_list
 
     # ------------------------------------------------------------------------------------------------------------------
     # Compute the reference circle
@@ -677,8 +679,9 @@ if __name__ == "__main__":
 
         circle_center = circle_center_f0
 
-    else:
+        print("\r", "Step 3.5/5: Calculate individual rotation matrices to correct yaw...  100 %")
 
+    else:
         rotation_matrix_list = [rotation_matrix_ave] * len(
             out_file_list
         )
@@ -687,8 +690,6 @@ if __name__ == "__main__":
 
     # Rotate the points obtained from all the frame to visualize them.
     coordinates_pt_trckd = np.dot(rotation_matrix_ave, (coordinates_pt_trckd - circle_center).T).T
-
-    print("\r", "Step 3.5/5: Calculate individual rotation matrices to correct yaw...  100 %")
 
     # Plot the reference circles after applying the coordinate transformations.
     fig3 = plt.figure(figsize=(10, 10))
@@ -952,6 +953,7 @@ if __name__ == "__main__":
                 output_path1,
                 output_path2,
                 -circle_center,  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
+                rotation_matrix_ave,
                 rotation_matrix_list,
                 aoi_ids_near_center,
                 found_array_first_frame,
@@ -959,6 +961,8 @@ if __name__ == "__main__":
                 shared_mem,
                 interesting_subsets_id_vicpy,
                 variables_export_name_out_file,
+                BLADE_PITCH_CORR_FLAG,
+                wo_pitch_out_file_list,
                 N_TOR_POINT_PAIRS,
                 SAVE_OUTPUT_FLAG,
             ),
@@ -1113,4 +1117,8 @@ if __name__ == "__main__":
     # plt.close(fig3)
     # plt.close(fig4)
     # plt.close(fig5)
+    if BLADE_PITCH_CORR_FLAG:
+        shutil.rmtree(pitch_corrected_dir)
+    else:
+        pass
     plt.show()

@@ -707,9 +707,12 @@ def process_out_files(
 
 
 def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2, translation_vector_arg,
+                                     rotation_matrix_ave,
                                      rotation_matrix_arg, roi_ids_near_center, found_array_first_frame,
                                      coordinates_first_frame, shared_mem: SharedMemory, interesting_subsets_id_vicpy,
                                      variables_export_name_out_file,
+                                     BLADE_PITCH_CORR_FLAG,
+                                     wo_pitch_out_file_list,
                                      N_TOR_POINT_PAIRS,
                                      SAVE_OUTPUT_FLAG):
     """
@@ -727,10 +730,15 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
     """
     var_ids = []
     data = VicDataSet()
+    oop_ip_data = VicDataSet()
     while True:
+
         translation = RigidTransformation()
         rotation_obj = Rotation()
         rotation = RigidTransformation()
+
+        oop_ip_rotation_obj = Rotation()
+        oop_ip_rotation = RigidTransformation()
 
         content = file_path_queue.get()
         if content is None:
@@ -742,21 +750,36 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
         translation_vector = (translation_vector_arg[0], translation_vector_arg[1], translation_vector_arg[2])
         # rotation_matrix = rotation_matrix_arg.copy() FIXME: modification
         rotation_matrix = rotation_matrix_arg[file_number].copy()
+        oop_ip_rotation_matrix = rotation_matrix_ave.copy()
 
         translation.set_translation(translation_vector)
         rotation_obj.set_matrix(rotation_matrix)
+        oop_ip_rotation_obj.set_matrix(oop_ip_rotation_matrix)
 
         rotation.set_rotation(rotation_obj)
+        oop_ip_rotation.set_rotation(oop_ip_rotation_obj)
+
         if data.load(file) == False:
             print("Could not load data set\n\n")
             exit(-1)
+
+        if BLADE_PITCH_CORR_FLAG:
+            if oop_ip_data.load(wo_pitch_out_file_list[file_number]) == False:
+                print("Could not load data set\n\n")
+                exit(-1)
+        else:
+            oop_ip_data = data.copy()
+
         data.transform(translation, False)
         data.transform(rotation, False)
+
+        oop_ip_data.transform(translation, False)
+        oop_ip_data.transform(oop_ip_rotation, False)
 
         if SAVE_OUTPUT_FLAG:
             data.save(output_path1 + tail)
         else:
-            pass  # todo: hasta aquí todo bien
+            pass  # TODO: What data do you want to have saved here?
 
         # ------
         # Part 2
@@ -764,6 +787,8 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
 
         coordinates_for_ret = np.empty(
             (data.num_data(), 2 * N_TOR_POINT_PAIRS + 1, len(variables_export_name_out_file)), float)
+
+
         for aoi in range(data.num_data()):
             d = data.data(aoi)
             if len(var_ids) == 0:
@@ -776,23 +801,11 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
             for i in range(1, 2 * N_TOR_POINT_PAIRS + 1):  # fixme:was commented
                 coordinates_for_ret[aoi, i] = np.array(d.values(interesting_subsets_id_vicpy[aoi, i], var_ids))  # fixme
 
-        for aoi in range(data.num_data()):
-            d = data.data(aoi)
-            if len(var_ids) == 0:
-                for var in variables_export_name_out_file:
-                    idx = d.variable_index(var)
-                    if idx < 0:
-                        print("Could not find variable %s" % var)
-                    else:
-                        var_ids.append(idx)
-
-            for i in range(1, 2 * N_TOR_POINT_PAIRS + 1):
-                coordinates_for_ret[aoi, i] = np.array(d.values(interesting_subsets_id_vicpy[aoi, i], var_ids))
-
+        # OoP and IP Deformation
         found_array = np.empty((0), int)
         coordinates = np.empty((0, 3), float)
         for aoi in roi_ids_near_center:
-            d = data.data(aoi)
+            d = oop_ip_data.data(aoi)
 
             rows = d.get_values(["sigma", "X", "Y", "Z", "U", "V", "W"])
             rows = rows.view(np.float32).reshape(rows.shape[0], -1)
@@ -840,16 +853,16 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
         "#1"
 
         if file_number > 0:
-            data.transform(rotation, True)
-            data.transform(translation, True)
+            oop_ip_data.transform(rotation, True)
+            oop_ip_data.transform(translation, True)
 
         if SAVE_OUTPUT_FLAG:
-            data.save(output_path2 + tail)
+            oop_ip_data.save(output_path2 + tail) # TODO: What file to save
         else:
             pass
 
-        for aoi in range(data.num_data()):
-            d = data.data(aoi)
+        for aoi in range(oop_ip_data.num_data()):
+            d = oop_ip_data.data(aoi)
             if len(var_ids) == 0:
                 for var in variables_export_name_out_file:
                     idx = d.variable_index(var)
@@ -868,7 +881,8 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
 
 
 def calculate_indiv_yaw_rotmat(file_path_queue, shared_memory: SharedMemory, test_subsets_list,
-                               indices_of_inner_subsets, rot_x, mean_position_array, aoi_ids_near_center, out_file_list):
+                               indices_of_inner_subsets, rot_x, mean_position_array, aoi_ids_near_center,
+                               out_file_list):
     dataset = VicDataSet()
 
     while True:
