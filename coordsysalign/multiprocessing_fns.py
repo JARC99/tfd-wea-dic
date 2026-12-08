@@ -750,8 +750,8 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
         if data.load(file) == False:
             print("Could not load data set\n\n")
             exit(-1)
-        data.transform(translation, False)
-        data.transform(rotation, False)
+        #data.transform(translation, False)
+        #data.transform(rotation, False)
 
         if SAVE_OUTPUT_FLAG:
             data.save(output_path1 + tail)
