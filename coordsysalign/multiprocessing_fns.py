@@ -897,12 +897,23 @@ def calculate_indiv_yaw_rotmat(file_path_queue, shared_memory: SharedMemory, tes
             print("Could not load data set\n")
             exit(-1)
 
-        visibility_b, coordinates_b, _, _, _ = read_file(out_file, test_subsets_list)
+        visibility_b, coordinates_b, xyz_sigmas_b, _, _ = read_file(out_file, test_subsets_list)
+
+        found_indices_b = np.nonzero(visibility_b == 1)[0]
+        sigmas_b = np.linalg.norm(
+            xyz_sigmas_b[:, :3], axis=1
+        )
+
+        sigma_mean = np.mean(sigmas_b[found_indices_b])
+        good_indices = np.nonzero((visibility_b == 1))[0]
+
+        good_common = np.intersect1d(good_indices, indices_of_inner_subsets)
+
 
         better_rad = np.mean(
             np.linalg.norm(
                 mean_position_array[aoi_ids_near_center] - np.mean(
-                    coordinates_b[indices_of_inner_subsets][np.nonzero(visibility_b[indices_of_inner_subsets])[0]],
+                    coordinates_b[good_common],
                     axis=0),
                 axis=1,
             )
@@ -910,13 +921,13 @@ def calculate_indiv_yaw_rotmat(file_path_queue, shared_memory: SharedMemory, tes
 
         initial_guess = geom3d.Circle3D(
 
-            np.mean(coordinates_b[indices_of_inner_subsets][np.nonzero(visibility_b[indices_of_inner_subsets])[0]],
+            np.mean(coordinates_b[good_common],
                     axis=0),
             [1, 0, 0],
             better_rad,
         )
         better_circle = fit3d.circle3D_fit(
-            coordinates_b[indices_of_inner_subsets][np.nonzero(visibility_b[indices_of_inner_subsets])[0]],
+            coordinates_b[good_common],
             initial_guess=initial_guess,
         )
 

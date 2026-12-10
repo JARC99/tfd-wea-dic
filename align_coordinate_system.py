@@ -36,7 +36,7 @@ SUBSET_FLAG = True  # Specify a subset of the complete raw .out file data set / 
 
 INDIV_FRAME_ROTMAT_FLAG = True  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
 
-BLADE_PITCH_CORR_FLAG = True  # Use a pitch angle time-series to eliminate the pitch angle of ech blade
+BLADE_PITCH_CORR_FLAG = False  # Use a pitch angle time-series to eliminate the pitch angle of ech blade
 
 # Specify the number of processors used to read and write on the files.
 N_PROCESSES = 12
@@ -333,6 +333,14 @@ if __name__ == "__main__":
                 mean_speed_array[aoi_id],
             ),
         )
+
+    aoi_ids_secondmost_center = np.nonzero(aoi_to_blade_aoi == 1)[0]
+    indices_of_secondmost_inner_subsets = np.array([], dtype=int)
+    for aoi_id in aoi_ids_secondmost_center:
+        indices_of_secondmost_inner_subsets = np.append(
+            indices_of_secondmost_inner_subsets, np.nonzero(aoi_number_f0 == aoi_id)[0]
+        )
+
 
     # Plot a diagram with the obtained information.
     blade_name_list = ["A", "B", "C"]
@@ -663,8 +671,8 @@ if __name__ == "__main__":
         for _ in range(N_PROCESSES):
             worker = Process(
                 target=calculate_indiv_yaw_rotmat,
-                args=(file_path_queue, shared_mem, test_subsets_list, indices_of_inner_subsets, rot_x,
-                      mean_position_array, aoi_ids_near_center, out_file_list)
+                args=(file_path_queue, shared_mem, test_subsets_list, indices_of_secondmost_inner_subsets, rot_x,
+                      mean_position_array, aoi_ids_secondmost_center, out_file_list)
             )
             worker.start()
             workers.append(worker)
@@ -869,7 +877,7 @@ if __name__ == "__main__":
 
     # Show a 2D image with the named AoIs.
     two_d_coordinates = read_file_mean_aoi_pos_2d(out_file_list[0])
-    fig5, ax5 = plt.subplots()
+    fig5, ax5 = plt.subplots(figsize=(10, 10))
     ax5.scatter(
         two_d_coordinates.T[0],
         np.max(two_d_coordinates.T[1]) - two_d_coordinates.T[1],

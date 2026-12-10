@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.28 (TeX Live 2025/Debian) (preloaded format=pdflatex 2026.10.15)  2 NOV 2026 10:33
+This is pdfTeX, Version 3.141592653-2.6-1.40.28 (TeX Live 2025/Debian) (preloaded format=pdflatex 2026.10.15)  10 DEC 2026 13:03
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -1209,12 +1209,12 @@ Underfull \hbox (badness 10000) in paragraph at lines 121--121
 in the orig-i-nal
  []
 
-<graphics/yaw_problem_statement.pdf, id=50, 463.7336pt x 353.7215pt>
+<graphics/yaw_problem_statement.pdf, id=50, 467.35683pt x 353.7215pt>
 File: graphics/yaw_problem_statement.pdf Graphic file (type pdf)
 <use graphics/yaw_problem_statement.pdf>
 Package pdftex.def Info: graphics/yaw_problem_statement.pdf  used on input line
  128.
-(pdftex.def)             Requested size: 290.22107pt x 221.37764pt.
+(pdftex.def)             Requested size: 290.22107pt x 219.65588pt.
 
 LaTeX Warning: `h' float specifier changed to `ht'.
 
@@ -1227,11 +1227,11 @@ out within the
 [2
 
 ]
-<graphics/yaw_messung24.pdf, id=69, 463.7336pt x 353.7215pt>
+<graphics/yaw_messung24.pdf, id=69, 460.90332pt x 353.7215pt>
 File: graphics/yaw_messung24.pdf Graphic file (type pdf)
 <use graphics/yaw_messung24.pdf>
 Package pdftex.def Info: graphics/yaw_messung24.pdf  used on input line 213.
-(pdftex.def)             Requested size: 290.22107pt x 221.37764pt.
+(pdftex.def)             Requested size: 290.22107pt x 222.74316pt.
  [3 <./graphics/yaw_problem_statement.pdf>]
 <graphics/yaw_blender.pdf, id=122, 669.54352pt x 486.10567pt>
 File: graphics/yaw_blender.pdf Graphic file (type pdf)
@@ -1245,7 +1245,7 @@ Package pdftex.def Info: graphics/yaw_error_bars_binned.pdf  used on input line
  232.
 (pdftex.def)             Requested size: 290.22107pt x 216.56934pt.
  [4 <./graphics/yaw_messung24.pdf> <./graphics/yaw_blender.pdf>]
-<graphics/problem_statement.pdf, id=238, 453.92447pt x 353.7215pt>
+<graphics/problem_statement.pdf, id=242, 453.92447pt x 353.7215pt>
 File: graphics/problem_statement.pdf Graphic file (type pdf)
 <use graphics/problem_statement.pdf>
 Package pdftex.def Info: graphics/problem_statement.pdf  used on input line 266
@@ -1253,13 +1253,13 @@ Package pdftex.def Info: graphics/problem_statement.pdf  used on input line 266
 (pdftex.def)             Requested size: 290.22107pt x 226.15968pt.
  [5{/usr/share/texmf/fonts/enc/dvips/cm-super/cm-super-ts1.enc} <./graphics/yaw
 _error_bars_binned.pdf>] [6 <./graphics/problem_statement.pdf>]
-<graphics/results_messung24.pdf, id=365, 453.92447pt x 353.7215pt>
+<graphics/results_messung24.pdf, id=369, 453.92447pt x 353.7215pt>
 File: graphics/results_messung24.pdf Graphic file (type pdf)
 <use graphics/results_messung24.pdf>
 Package pdftex.def Info: graphics/results_messung24.pdf  used on input line 293
 .
 (pdftex.def)             Requested size: 290.22107pt x 226.15968pt.
-<graphics/results_blender.pdf, id=368, 643.23148pt x 486.10567pt>
+<graphics/results_blender.pdf, id=372, 643.23148pt x 486.10567pt>
 File: graphics/results_blender.pdf Graphic file (type pdf)
 <use graphics/results_blender.pdf>
 Package pdftex.def Info: graphics/results_blender.pdf  used on input line 303.
@@ -1268,7 +1268,7 @@ Package pdftex.def Info: graphics/results_blender.pdf  used on input line 303.
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
-<graphics/error_bars_binned.pdf, id=370, 454.34822pt x 339.34546pt>
+<graphics/error_bars_binned.pdf, id=374, 454.34822pt x 339.34546pt>
 File: graphics/error_bars_binned.pdf Graphic file (type pdf)
 <use graphics/error_bars_binned.pdf>
 Package pdftex.def Info: graphics/error_bars_binned.pdf  used on input line 311
@@ -1290,7 +1290,7 @@ LaTeX Font Info:    External font `cmex10' loaded for size
  [10
 
 ]
-<graphics/ansatz.png, id=561, 1387.584pt x 702.4644pt>
+<graphics/ansatz.png, id=565, 1387.584pt x 702.4644pt>
 File: graphics/ansatz.png Graphic file (type png)
 <use graphics/ansatz.png>
 Package pdftex.def Info: graphics/ansatz.png  used on input line 424.
@@ -1329,9 +1329,9 @@ ts/type1/public/cm-super/sfsx2488.pfb></usr/share/texmf/fonts/type1/public/cm-s
 uper/sfti0600.pfb></usr/share/texmf/fonts/type1/public/cm-super/sfti0800.pfb></
 usr/share/texmf/fonts/type1/public/cm-super/sfti1200.pfb></usr/share/texmf/font
 s/type1/public/cm-super/sftt0800.pfb>
-Output written on main.pdf (11 pages, 1231422 bytes).
+Output written on main.pdf (11 pages, 1339072 bytes).
 PDF statistics:
- 701 PDF objects out of 1000 (max. 8388607)
+ 705 PDF objects out of 1000 (max. 8388607)
  299 compressed objects within 3 object streams
  50 named destinations out of 1000 (max. 500000)
  154 words of extra memory for PDF output out of 10000 (max. 10000000)
