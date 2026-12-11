@@ -788,7 +788,6 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
         coordinates_for_ret = np.empty(
             (data.num_data(), 2 * N_TOR_POINT_PAIRS + 1, len(variables_export_name_out_file)), float)
 
-
         for aoi in range(data.num_data()):
             d = data.data(aoi)
             if len(var_ids) == 0:
@@ -857,7 +856,7 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
             oop_ip_data.transform(translation, True)
 
         if SAVE_OUTPUT_FLAG:
-            oop_ip_data.save(output_path2 + tail) # TODO: What file to save
+            oop_ip_data.save(output_path2 + tail)  # TODO: What file to save
         else:
             pass
 
@@ -908,7 +907,6 @@ def calculate_indiv_yaw_rotmat(file_path_queue, shared_memory: SharedMemory, tes
         good_indices = np.nonzero((visibility_b == 1))[0]
 
         good_common = np.intersect1d(good_indices, indices_of_inner_subsets)
-
 
         better_rad = np.mean(
             np.linalg.norm(

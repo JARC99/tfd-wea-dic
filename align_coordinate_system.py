@@ -341,7 +341,6 @@ if __name__ == "__main__":
             indices_of_secondmost_inner_subsets, np.nonzero(aoi_number_f0 == aoi_id)[0]
         )
 
-
     # Plot a diagram with the obtained information.
     blade_name_list = ["A", "B", "C"]
 
@@ -685,7 +684,7 @@ if __name__ == "__main__":
         for worker in workers:
             worker.join()
 
-        #circle_center = circle_center_f0
+        # circle_center = circle_center_f0
 
         print("\r", "Step 3.5/5: Calculate individual rotation matrices to correct yaw...  100 %")
 
@@ -694,7 +693,7 @@ if __name__ == "__main__":
             out_file_list
         )
 
-    rotation_matrix_f0 = rotation_matrix_ave#rotation_matrix_list[0]
+    rotation_matrix_f0 = rotation_matrix_ave  # rotation_matrix_list[0]
 
     # Rotate the points obtained from all the frame to visualize them.
     coordinates_pt_trckd = np.dot(rotation_matrix_ave, (coordinates_pt_trckd - circle_center).T).T
