@@ -31,10 +31,10 @@ from geomfitty import fit3d, geom3d
 TOR_RUN_NAME = "S1"
 
 # Weights for the torsion pair selection
-TOR_DZ_MAX = None    # mm, hard limit for the radial offset |dz|; None = off
-TOR_DZ_REF = 10.0    # mm, |dz| at which the geometry term doubles
-TOR_EXP_DZ = 2.0     # penalty exponent for |dz|
-TOR_EXP_DY = 4.0     # exponent for the chord distance |dy| (old cost function: 1)
+TOR_DZ_MAX = None  # mm, hard limit for the radial offset |dz|; None = off
+TOR_DZ_REF = 10.0  # mm, |dz| at which the geometry term doubles
+TOR_EXP_DZ = 2.0  # penalty exponent for |dz|
+TOR_EXP_DY = 4.0  # exponent for the chord distance |dy| (old cost function: 1)
 TOR_EXP_SIGMA = 4.0  # exponent for the uncertainty term (old cost function: 8)
 
 # Use every n-th point that is visible in frame 0 as candidate (1 = all points).
@@ -693,7 +693,7 @@ if __name__ == "__main__":
         for worker in workers:
             worker.join()
 
-        #circle_center = circle_center_f0
+        # circle_center = circle_center_f0
 
         print("\r", "Step 3.5/5: Calculate individual rotation matrices to correct yaw...  100 %")
 
@@ -702,7 +702,7 @@ if __name__ == "__main__":
             out_file_list
         )
 
-    rotation_matrix_f0 = rotation_matrix_ave#rotation_matrix_list[0]
+    rotation_matrix_f0 = rotation_matrix_ave  # rotation_matrix_list[0]
 
     # Rotate the points obtained from all the frame to visualize them.
     coordinates_pt_trckd = np.dot(rotation_matrix_ave, (coordinates_pt_trckd - circle_center).T).T
@@ -722,6 +722,7 @@ if __name__ == "__main__":
     ax3.legend()
     ax3.set_aspect("equal")
 
+
     # ------------------------------------------------------------------------------------------------------------------
     # Find a pair of points for each AoI for the torsion calculation
     # ------------------------------------------------------------------------------------------------------------------
@@ -729,15 +730,15 @@ if __name__ == "__main__":
     # Torsion pair selection of the parameter study (identical to coordsysalign/torsion_fns.py of run S1). It is defined
     # here, so the result does not depend on which torsion_fns.py is in the coordsysalign folder.
     def select_torsion_pairs(
-        local_coords,
-        sigma,
-        visible_count,
-        n_pairs,
-        dz_max=None,
-        dz_ref=20.0,
-        exp_dz=2.0,
-        exp_dy=2.0,
-        exp_sigma=8.0,
+            local_coords,
+            sigma,
+            visible_count,
+            n_pairs,
+            dz_max=None,
+            dz_ref=20.0,
+            exp_dz=2.0,
+            exp_dy=2.0,
+            exp_sigma=8.0,
     ):
         """
         Select disjoint point pairs for the torsion calculation within one AoI.
@@ -826,6 +827,7 @@ if __name__ == "__main__":
         selected = np.array(selected, int)
         pairs = np.column_stack((ii[selected], jj[selected]))
         return pairs, cost[selected], dz[selected], dy[selected]
+
 
     print(
         "\r",
