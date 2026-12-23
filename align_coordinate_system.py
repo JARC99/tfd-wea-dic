@@ -1,4 +1,6 @@
 import glob
+import hashlib
+import inspect
 import math
 import os
 from multiprocessing import Process, Queue, Semaphore
@@ -26,13 +28,25 @@ from coordsysalign.transformation_fns import (
 )
 from geomfitty import fit3d, geom3d
 
+TOR_RUN_NAME = "S1"
+
+# Weights for the torsion pair selection
+TOR_DZ_MAX = None    # mm, hard limit for the radial offset |dz|; None = off
+TOR_DZ_REF = 10.0    # mm, |dz| at which the geometry term doubles
+TOR_EXP_DZ = 2.0     # penalty exponent for |dz|
+TOR_EXP_DY = 4.0     # exponent for the chord distance |dy| (old cost function: 1)
+TOR_EXP_SIGMA = 4.0  # exponent for the uncertainty term (old cost function: 8)
+
+# Use every n-th point that is visible in frame 0 as candidate (1 = all points).
+SUBSET_STEP = 2
+
 # ----------------------------------------------------------------------------------------------------------------------
 # Define input values.
 # ----------------------------------------------------------------------------------------------------------------------
 
 # Set the values of the boolean flags used to control the program flow.
 SAVE_OUTPUT_FLAG = False  # Save the transformed .out files / Don't save them
-SUBSET_FLAG = True  # Specify a subset of the complete raw .out file data set / Use the complete dataset
+SUBSET_FLAG = False  # Specify a subset of the complete raw .out file data set / Use the complete dataset
 
 INDIV_FRAME_ROTMAT_FLAG = False  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
 
@@ -109,11 +123,8 @@ if __name__ == "__main__":
     # Extract the indexes of the points that are visible in the first frame.
     found_indices_f0 = np.nonzero(found_array_f0 == 1)[0]
 
-    # Fill the index list with 1 out of 10 of the visible points and then turn it into an array.
-    test_subsets_list = []
-    for i in range(0, len(found_indices_f0), 4):
-        test_subsets_list.append(found_indices_f0[i])
-    test_subsets_list = np.array(test_subsets_list)
+    # Use every SUBSET_STEP-th visible point as candidate.
+    test_subsets_list = found_indices_f0[::SUBSET_STEP]
 
     # Initialize the class instances from the multiprocessing package needed for the parallel processing of the .out files. The
     # previously found test_subsets_list is specified so not all the points in the file need to be read.
@@ -203,6 +214,11 @@ if __name__ == "__main__":
         worker.join()
 
     print("\r", "Step 1/5: Search for suitable measurement points...  100 %")
+
+    # Mittlere Unsicherheit je Kandidat über alle Frames, in denen er sichtbar war.
+    # visible_counter startet bei 1 (np.ones), daher -1 für die tatsächliche Anzahl.
+    n_visible = np.maximum(visible_counter - 1, 1)
+    sigma_mean = sigmas / n_visible
 
     # ------------------------------------------------------------------------------------------------------------------
     # Compute the needed AoI arrays (AoI number, order, Blade, etc)
@@ -334,13 +350,6 @@ if __name__ == "__main__":
             ),
         )
 
-    aoi_ids_secondmost_center = np.nonzero(aoi_to_blade_aoi == 1)[0]
-    indices_of_secondmost_inner_subsets = np.array([], dtype=int)
-    for aoi_id in aoi_ids_secondmost_center:
-        indices_of_secondmost_inner_subsets = np.append(
-            indices_of_secondmost_inner_subsets, np.nonzero(aoi_number_f0 == aoi_id)[0]
-        )
-
     # Plot a diagram with the obtained information.
     blade_name_list = ["A", "B", "C"]
 
@@ -428,7 +437,7 @@ if __name__ == "__main__":
 
         pitch_angle_file = easygui.fileopenbox("Select the .mat file with the pitch angle time-series:")
         pitch_angle_data = scipy.io.loadmat(pitch_angle_file)
-        pitch_angle_data = pitch_angle_data["pitch_wea_bladeA"].flatten()
+        pitch_angle_data = pitch_angle_data["pitch_wea"].flatten()
 
         if SUBSET_FLAG:
             pitch_angle_data = pitch_angle_data[:subset_size]
@@ -670,8 +679,8 @@ if __name__ == "__main__":
         for _ in range(N_PROCESSES):
             worker = Process(
                 target=calculate_indiv_yaw_rotmat,
-                args=(file_path_queue, shared_mem, test_subsets_list, indices_of_secondmost_inner_subsets, rot_x,
-                      mean_position_array, aoi_ids_secondmost_center, out_file_list)
+                args=(file_path_queue, shared_mem, test_subsets_list, indices_of_inner_subsets, rot_x,
+                      mean_position_array, aoi_ids_near_center, out_file_list)
             )
             worker.start()
             workers.append(worker)
@@ -684,7 +693,7 @@ if __name__ == "__main__":
         for worker in workers:
             worker.join()
 
-        # circle_center = circle_center_f0
+        #circle_center = circle_center_f0
 
         print("\r", "Step 3.5/5: Calculate individual rotation matrices to correct yaw...  100 %")
 
@@ -693,7 +702,7 @@ if __name__ == "__main__":
             out_file_list
         )
 
-    rotation_matrix_f0 = rotation_matrix_ave  # rotation_matrix_list[0]
+    rotation_matrix_f0 = rotation_matrix_ave#rotation_matrix_list[0]
 
     # Rotate the points obtained from all the frame to visualize them.
     coordinates_pt_trckd = np.dot(rotation_matrix_ave, (coordinates_pt_trckd - circle_center).T).T
@@ -717,6 +726,107 @@ if __name__ == "__main__":
     # Find a pair of points for each AoI for the torsion calculation
     # ------------------------------------------------------------------------------------------------------------------
 
+    # Torsion pair selection of the parameter study (identical to coordsysalign/torsion_fns.py of run S1). It is defined
+    # here, so the result does not depend on which torsion_fns.py is in the coordsysalign folder.
+    def select_torsion_pairs(
+        local_coords,
+        sigma,
+        visible_count,
+        n_pairs,
+        dz_max=None,
+        dz_ref=20.0,
+        exp_dz=2.0,
+        exp_dy=2.0,
+        exp_sigma=8.0,
+    ):
+        """
+        Select disjoint point pairs for the torsion calculation within one AoI.
+
+        The coordinates must be given in the blade-local system (blade at 12 o'clock):
+        z along the blade axis (radial), y in chord direction.
+
+        Cost of a pair (smaller is better):
+            geom = (1 + (|dz| / dz_ref) ** exp_dz) / (|dy| + 1) ** exp_dy
+            unc  = (sigma_i + 1) ** exp_sigma + (sigma_j + 1) ** exp_sigma
+            vis  = 2 * max(visible_count) / (visible_count_i + visible_count_j)
+            cost = geom * unc * vis
+
+        Pairs are assigned greedily in ascending order of cost. Every point is used
+        at most once.
+
+        Parameters
+        ----------
+        local_coords : (n, 3) array
+            Candidate coordinates in the blade-local system [mm].
+        sigma : (n,) array
+            Uncertainty per candidate, e.g. mean |sigma_xyz| over the whole series [mm].
+        visible_count : (n,) array
+            Number of frames in which each candidate was visible.
+        n_pairs : int
+            Number of pairs to select.
+        dz_max : float or None
+            Hard limit for the radial offset |dz| [mm]. None disables the limit.
+        dz_ref : float
+            Radial offset [mm] at which the geometry term is doubled.
+        exp_dz : float
+            Exponent of the radial penalty. Larger values punish |dz| > dz_ref harder.
+        exp_dy : float
+            Exponent of the chord distance. The old cost function corresponds to 1.
+        exp_sigma : float
+            Exponent of the uncertainty term. The old cost function used 8.
+
+        Returns
+        -------
+        pairs : (m, 2) int array
+            Local indices into local_coords, sorted by ascending cost (m <= n_pairs).
+        costs : (m,) float array
+        dz : (m,) float array
+            Radial offset of each selected pair [mm].
+        dy : (m,) float array
+            Chord distance of each selected pair [mm].
+        """
+        local_coords = np.asarray(local_coords, float)
+        sigma = np.asarray(sigma, float)
+        visible_count = np.asarray(visible_count, float)
+
+        n = len(local_coords)
+        empty = (np.empty((0, 2), int), np.empty(0), np.empty(0), np.empty(0))
+        if n < 2:
+            return empty
+
+        ii, jj = np.triu_indices(n, k=1)
+        dz = np.abs(local_coords[ii, 2] - local_coords[jj, 2])
+
+        # Apply the hard limit first to keep the pair arrays small.
+        if dz_max is not None:
+            keep = dz <= dz_max
+            ii, jj, dz = ii[keep], jj[keep], dz[keep]
+            if len(ii) == 0:
+                return empty
+
+        dy = np.abs(local_coords[ii, 1] - local_coords[jj, 1])
+
+        w_sigma = (sigma + 1.0) ** exp_sigma
+        cost = (1.0 + (dz / dz_ref) ** exp_dz) / (dy + 1.0) ** exp_dy
+        cost *= w_sigma[ii] + w_sigma[jj]
+        cost *= 2.0 * np.max(visible_count) / (visible_count[ii] + visible_count[jj])
+
+        order = np.argsort(cost, kind="stable")
+        used = np.zeros(n, bool)
+        selected = []
+        for k in order:
+            a, b = ii[k], jj[k]
+            if used[a] or used[b]:
+                continue
+            used[a] = used[b] = True
+            selected.append(k)
+            if len(selected) == n_pairs:
+                break
+
+        selected = np.array(selected, int)
+        pairs = np.column_stack((ii[selected], jj[selected]))
+        return pairs, cost[selected], dz[selected], dy[selected]
+
     print(
         "\r",
         "Step 4/5: Search points for the rotor blade torsion calculation...",
@@ -734,80 +844,108 @@ if __name__ == "__main__":
     # Create an 3D array where you will store the rotation matrices around the x-axis for each individual AoI.
     rotation_matrix_for_aoi = np.empty((len(available_aoi_ids), 3, 3), float)
     for aoi_id in available_aoi_ids:
+        # Outermost AoI of the same blade (maximum taken per blade, so blades may have different AoI counts).
+        same_blade = blade_number_of_aoi == blade_number_of_aoi[aoi_id]
         index_highest_point_on_blade = np.nonzero(
-            (blade_number_of_aoi == blade_number_of_aoi[aoi_id])
-            & (aoi_to_blade_aoi == np.max(aoi_to_blade_aoi))
+            same_blade & (aoi_to_blade_aoi == np.max(aoi_to_blade_aoi[same_blade]))
         )[0][0]
         rotation_matrix_for_aoi[aoi_id] = find_x_rotation_matrix(
             mean_position_array[index_highest_point_on_blade]
         )
 
     # Extract the information of each AoI and determine what points are the best to calculate the blade torsion.
-    indices_for_aoi_inter_org = np.arange(len(coordinates_f0))
     found_indices = np.nonzero(found_array_f0 == 1)[0]
 
-    index_array = np.empty((len(available_aoi_ids), 2 * N_TOR_POINT_PAIRS),
-                           int)
+    index_array = np.empty((len(available_aoi_ids), 2 * N_TOR_POINT_PAIRS), int)
+    tor_pair_ratio = np.empty((len(available_aoi_ids), N_TOR_POINT_PAIRS))  # signed dz/dy per pair, column k = Tor_k
+    pair_info_rows = []
+    tor_pair_stats = []
     for aoi_index in available_aoi_ids:
-        current_best_value_list = [float("inf")] * N_TOR_POINT_PAIRS
-        best_points_list = [None] * N_TOR_POINT_PAIRS
-
+        # Candidates of the current AoI in the blade-local system (blade at 12 o'clock: z radial, y chord).
         indices_for_aoi = np.nonzero(aoi_number_f0 == aoi_index)[0]
         indices_for_aoi_inter = np.intersect1d(indices_for_aoi, found_indices)
-        local_coordinates_for_aoi = coordinates_f0[indices_for_aoi_inter]
         local_coordinates_for_aoi = np.dot(
-            rotation_matrix_for_aoi[aoi_index], local_coordinates_for_aoi.T
+            rotation_matrix_for_aoi[aoi_index], coordinates_f0[indices_for_aoi_inter].T
         ).T
-        local_sigmas = xyz_sigmas_f0[indices_for_aoi_inter]
-        local_visible_counter = visible_counter[indices_for_aoi_inter]
-        indices_for_aoi_local = indices_for_aoi_inter_org[indices_for_aoi_inter]
-        norm_result = (np.linalg.norm(local_sigmas, axis=1) + 1) ** 8
-        k = 0
-        for i in range(len(local_coordinates_for_aoi)):
-            for j in range(i):
-                p1 = local_coordinates_for_aoi[i]
-                p2 = local_coordinates_for_aoi[j]
-                # value = (
-                #         ((abs(p1[2] - p2[2]) + 100) / (abs(p1[1] - p2[1]) + 1))
-                #         * (norm_result[i] + norm_result[j])
-                #         * (
-                #                 (np.max(local_visible_counter) + np.max(local_visible_counter))
-                #                 / (local_visible_counter[i] + local_visible_counter[j])
-                #         )
-                # )
-                value = -abs(p1[1] - p2[1]) + 10 * abs(p1[2] - p2[2])
 
-                for k in range(0, N_TOR_POINT_PAIRS):
-                    if value < current_best_value_list[k]:
-                        current_best_value_list.insert(k, value)
-                        best_points_list.insert(
-                            k,
-                            np.array(
-                                [indices_for_aoi_local[i], indices_for_aoi_local[j]]
-                            ),
-                        )
-                        del best_points_list[-1]
-                        del current_best_value_list[-1]
-                        break
+        # Disjoint pairs, sorted by ascending cost. Uncertainty averaged over the whole series.
+        local_pairs, costs, _, _ = select_torsion_pairs(
+            local_coordinates_for_aoi,
+            sigma_mean[indices_for_aoi_inter],
+            n_visible[indices_for_aoi_inter],
+            N_TOR_POINT_PAIRS,
+            dz_max=TOR_DZ_MAX,
+            dz_ref=TOR_DZ_REF,
+            exp_dz=TOR_EXP_DZ,
+            exp_dy=TOR_EXP_DY,
+            exp_sigma=TOR_EXP_SIGMA,
+        )
+        assert len(local_pairs) == N_TOR_POINT_PAIRS, (
+            f"AoI {aoi_index}: only {len(local_pairs)} of {N_TOR_POINT_PAIRS} disjoint pairs found "
+            f"({len(indices_for_aoi_inter)} candidates). Relax TOR_DZ_MAX or reduce SUBSET_STEP."
+        )
 
-        for i in range(len(best_points_list)):
-            assert best_points_list[i] is not None, (
-                "Too few points available to find {0} good pairs for the torsion calculation".format(N_TOR_POINT_PAIRS)
+        # Map the local candidate indices to the test_subsets index space.
+        pairs = indices_for_aoi_inter[local_pairs]
+
+        # P1 = point with the smaller azimuth angle atan2(y, z). The wrapped difference keeps the order
+        # consistent for all blades, also near 3 and 9 o'clock.
+        psi_pair = np.arctan2(coordinates_f0[pairs, 1], coordinates_f0[pairs, 2])
+        swap = np.angle(np.exp(1j * (psi_pair[:, 1] - psi_pair[:, 0]))) < 0
+        pairs[swap] = pairs[swap][:, ::-1]
+        local_pairs[swap] = local_pairs[swap][:, ::-1]
+
+        index_array[aoi_index] = pairs.flatten()
+
+        # Geometry of the selected pairs in the blade-local system (signed, P2 - P1).
+        p1_loc = local_coordinates_for_aoi[local_pairs[:, 0]]
+        p2_loc = local_coordinates_for_aoi[local_pairs[:, 1]]
+        dz_signed = p2_loc[:, 2] - p1_loc[:, 2]
+        dy_signed = p2_loc[:, 1] - p1_loc[:, 1]
+        tor_pair_ratio[aoi_index] = dz_signed / dy_signed
+
+        # Chord position of P1 and P2 relative to the extent of the candidates in the AoI (0 = edge at the
+        # smaller y, 1 = opposite edge), and the pair midpoint in the blade-local system.
+        y_min, y_max = np.min(local_coordinates_for_aoi[:, 1]), np.max(local_coordinates_for_aoi[:, 1])
+        y_rel_p1 = (p1_loc[:, 1] - y_min) / (y_max - y_min)
+        y_rel_p2 = (p2_loc[:, 1] - y_min) / (y_max - y_min)
+        y_mid = 0.5 * (p1_loc[:, 1] + p2_loc[:, 1])
+        z_mid = 0.5 * (p1_loc[:, 2] + p2_loc[:, 2])
+
+        for k in range(N_TOR_POINT_PAIRS):
+            pair_info_rows.append(
+                {
+                    "Run": TOR_RUN_NAME,
+                    "Blade": blade_name_list[int(blade_number_of_aoi[aoi_index])],
+                    "Blade_ID": int(blade_number_of_aoi[aoi_index]),
+                    "AOI_in_blade": int(aoi_to_blade_aoi[aoi_index]),
+                    "AOI_ID": int(aoi_index),
+                    "Tor_k": k,
+                    "cost": costs[k],
+                    "dz_mm": dz_signed[k],
+                    "dy_mm": dy_signed[k],
+                    "dz_dy": tor_pair_ratio[aoi_index, k],
+                    "y_mid_mm": y_mid[k],
+                    "z_mid_mm": z_mid[k],
+                    "y_rel_P1": y_rel_p1[k],
+                    "y_rel_P2": y_rel_p2[k],
+                    "sigma_P1_mm": sigma_mean[pairs[k, 0]],
+                    "sigma_P2_mm": sigma_mean[pairs[k, 1]],
+                    "n_visible_P1": int(n_visible[pairs[k, 0]]),
+                    "n_visible_P2": int(n_visible[pairs[k, 1]]),
+                }
             )
-            angle_p1 = np.atan(coordinates_f0[best_points_list[i][0]][1] / coordinates_f0[best_points_list[i][0]][2])
-            angle_p2 = np.atan(coordinates_f0[best_points_list[i][1]][1] / coordinates_f0[best_points_list[i][1]][2])
 
-            if (
-                    angle_p1 > angle_p2
-            ):
-                best_points_list[i][0], best_points_list[i][1] = (
-                    best_points_list[i][1],
-                    best_points_list[i][0],
-                )
-
-        best_points_list = np.array(best_points_list)
-        best_points_list = best_points_list.flatten()
-        index_array[aoi_index] = best_points_list
+        tor_pair_stats.append(
+            (
+                aoi_index,
+                np.max(np.abs(dz_signed)),
+                np.median(np.abs(dz_signed)),
+                np.min(np.abs(dy_signed)),
+                np.median(np.abs(dy_signed)),
+                np.mean(tor_pair_ratio[aoi_index]),
+            )
+        )
 
         print(
             "\r",
@@ -818,6 +956,10 @@ if __name__ == "__main__":
         )
 
     print("\r", "Step 4/5: Search points for rotor blade torsion calculation...  100 %")
+
+    print("   AoI | |dz| max | |dz| med | |dy| min | |dy| med |  mean dz/dy")
+    for aoi_id, dz_max_, dz_med, dy_min, dy_med, r_mean in tor_pair_stats:
+        print(f"  {aoi_id:4d} | {dz_max_:8.1f} | {dz_med:8.1f} | {dy_min:8.0f} | {dy_med:8.0f} | {r_mean:+11.5f}")
 
     fig4 = plt.figure(figsize=(10, 10))
     ax4 = plt.axes()
@@ -876,7 +1018,7 @@ if __name__ == "__main__":
 
     # Show a 2D image with the named AoIs.
     two_d_coordinates = read_file_mean_aoi_pos_2d(out_file_list[0])
-    fig5, ax5 = plt.subplots(figsize=(10, 10))
+    fig5, ax5 = plt.subplots()
     ax5.scatter(
         two_d_coordinates.T[0],
         np.max(two_d_coordinates.T[1]) - two_d_coordinates.T[1],
@@ -911,6 +1053,25 @@ if __name__ == "__main__":
     output_path2 = out_file_dir + "/koordNachGL_noRot/"
     output_path3 = out_file_dir + "/SchlagSchwenk/"
     output_path4 = out_file_dir + "/Torsion/"
+
+    # Store the settings, the used coordsysalign modules and the geometry of the selected pairs. pair_info.csv has the
+    # format of the parameter study and can be compared directly with Torsion_S1/pair_info.csv.
+    with open(output_path4 + "params.txt", "w") as f:
+        f.write(
+            f"RUN_NAME={TOR_RUN_NAME}\n"
+            f"TOR_DZ_REF={TOR_DZ_REF}\nTOR_EXP_DZ={TOR_EXP_DZ}\nTOR_EXP_DY={TOR_EXP_DY}\n"
+            f"TOR_EXP_SIGMA={TOR_EXP_SIGMA}\nTOR_DZ_MAX={TOR_DZ_MAX}\n"
+            f"INDIV_FRAME_ROTMAT_FLAG={INDIV_FRAME_ROTMAT_FLAG}\nBLADE_PITCH_CORR_FLAG={BLADE_PITCH_CORR_FLAG}\n"
+            f"SUBSET_STEP={SUBSET_STEP}\nN_TOR_POINT_PAIRS={N_TOR_POINT_PAIRS}\n"
+            f"n_frames={n_frames}\nout_file_dir={out_file_dir}\n"
+        )
+        for module_fn in (process_out_files_mult_point_tor, find_x_rotation_matrix):
+            module_file = inspect.getsourcefile(module_fn)
+            with open(module_file, "rb") as module_f:
+                module_md5 = hashlib.md5(module_f.read()).hexdigest()
+            f.write(f"{module_fn.__module__}: md5={module_md5} file={module_file}\n")
+    np.save(output_path4 + "tor_pair_ratio.npy", tor_pair_ratio)
+    pd.DataFrame(pair_info_rows).to_csv(output_path4 + "pair_info.csv", sep=";", decimal=",", index=False)
 
     # Store for each AoI a single point in a separate in a .csv file.
 
@@ -951,28 +1112,59 @@ if __name__ == "__main__":
     # Create Semaphore object to monitor the processing progress.
     semaphore = Semaphore(0)
 
+    # Two versions of process_out_files_mult_point_tor exist in coordsysalign: the old one with 13 arguments (used for
+    # run S1 of the parameter study) and the new one with 16 (additionally rotation_matrix_ave, BLADE_PITCH_CORR_FLAG
+    # and wo_pitch_out_file_list). The arguments are chosen to match the version that is actually imported.
+    n_params_process_fn = len(inspect.signature(process_out_files_mult_point_tor).parameters)
+    if n_params_process_fn == 16:
+        process_fn_args = (
+            file_path_queue,
+            output_path1,
+            output_path2,
+            -circle_center,  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
+            rotation_matrix_ave,
+            rotation_matrix_list,
+            aoi_ids_near_center,
+            found_array_first_frame,
+            coordinates_first_frame,
+            shared_mem,
+            interesting_subsets_id_vicpy,
+            variables_export_name_out_file,
+            BLADE_PITCH_CORR_FLAG,
+            wo_pitch_out_file_list,
+            N_TOR_POINT_PAIRS,
+            SAVE_OUTPUT_FLAG,
+        )
+    elif n_params_process_fn == 13:
+        assert not BLADE_PITCH_CORR_FLAG, (
+            "The imported (old) process_out_files_mult_point_tor does not support the pitch correction. "
+            "Set BLADE_PITCH_CORR_FLAG = False or use the new coordsysalign version."
+        )
+        process_fn_args = (
+            file_path_queue,
+            output_path1,
+            output_path2,
+            -circle_center,  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
+            rotation_matrix_list,
+            aoi_ids_near_center,
+            found_array_first_frame,
+            coordinates_first_frame,
+            shared_mem,
+            interesting_subsets_id_vicpy,
+            variables_export_name_out_file,
+            N_TOR_POINT_PAIRS,
+            SAVE_OUTPUT_FLAG,
+        )
+    else:
+        raise RuntimeError(
+            f"Unknown version of process_out_files_mult_point_tor with {n_params_process_fn} arguments."
+        )
+
     workers = []
     for _ in range(N_PROCESSES):
         worker = Process(
             target=process_out_files_mult_point_tor,
-            args=(
-                file_path_queue,
-                output_path1,
-                output_path2,
-                -circle_center,  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
-                rotation_matrix_ave,
-                rotation_matrix_list,
-                aoi_ids_near_center,
-                found_array_first_frame,
-                coordinates_first_frame,
-                shared_mem,
-                interesting_subsets_id_vicpy,
-                variables_export_name_out_file,
-                BLADE_PITCH_CORR_FLAG,
-                wo_pitch_out_file_list,
-                N_TOR_POINT_PAIRS,
-                SAVE_OUTPUT_FLAG,
-            ),
+            args=process_fn_args,
         )
         worker.start()
         workers.append(worker)

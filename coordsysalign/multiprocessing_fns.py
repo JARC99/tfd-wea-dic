@@ -880,7 +880,8 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
 
 
 def calculate_indiv_yaw_rotmat(file_path_queue, shared_memory: SharedMemory, test_subsets_list,
-                               indices_of_inner_subsets, rot_x, mean_position_array, aoi_ids_near_center,
+                               indices_of_inner_subsets, indices_of_secondmost_inner_subsets, rot_x, mean_position_array,
+                               aoi_ids_near_center, aoi_ids_second_near_center,
                                out_file_list):
     dataset = VicDataSet()
 
@@ -907,6 +908,11 @@ def calculate_indiv_yaw_rotmat(file_path_queue, shared_memory: SharedMemory, tes
         good_indices = np.nonzero((visibility_b == 1))[0]
 
         good_common = np.intersect1d(good_indices, indices_of_inner_subsets)
+        good_common_sm = np.intersect1d(good_indices, indices_of_secondmost_inner_subsets)
+
+        sigma_mean = np.mean(sigmas_b[good_common])
+        sigma_mean_sm = np.mean(sigmas_b[good_common])
+
 
         better_rad = np.mean(
             np.linalg.norm(
@@ -917,23 +923,50 @@ def calculate_indiv_yaw_rotmat(file_path_queue, shared_memory: SharedMemory, tes
             )
         )
 
-        initial_guess = geom3d.Circle3D(
+        better_rad_sm = np.mean(
+            np.linalg.norm(
+                mean_position_array[aoi_ids_second_near_center] - np.mean(
+                    coordinates_b[good_common_sm],
+                    axis=0),
+                axis=1,
+            )
+        )
 
+        initial_guess = geom3d.Circle3D(
             np.mean(coordinates_b[good_common],
                     axis=0),
             [1, 0, 0],
             better_rad,
         )
+
+        initial_guess_sm = geom3d.Circle3D(
+            np.mean(coordinates_b[good_common_sm],
+                    axis=0),
+            [1, 0, 0],
+            better_rad_sm,
+        )
+
         better_circle = fit3d.circle3D_fit(
             coordinates_b[good_common],
             initial_guess=initial_guess,
         )
 
+        better_circle_sm = fit3d.circle3D_fit(
+            coordinates_b[good_common_sm],
+            initial_guess=initial_guess_sm,
+        )
+
         try:
             better_circle_dir = better_circle.direction
+            better_circle_dir_sm = better_circle_sm.direction
 
             if better_circle_dir[-1] > 0:
                 better_circle_dir = better_circle_dir * -1
+
+            if better_circle_dir_sm[-1] > 0:
+                better_circle_dir_sm = better_circle_dir_sm * -1
+
+            better_circle_dir = better_circle_dir*(len(good_common)/(len(good_common)+ len(good_common_sm))) + better_circle_dir_sm*(len(good_common_sm)/(len(good_common)+ len(good_common_sm)))
 
             # Try to calculate the rotation matrix using the circle's direction
             rotation_matrix_current = calculate_circle_rotation_matrix(
