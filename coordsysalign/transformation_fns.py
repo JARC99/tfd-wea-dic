@@ -366,6 +366,30 @@ def correct_pitch_in_out_file(file_path_queue, pitch_angle, aoi_ids_near_center,
                 int(out_file_idx / len(pitch_angle) * 100)), end="")
         # return os.path.join(corrected_folder, os.path.basename(out_file))
 
+def find_all_yaw_bands(yaw_angle_array, margin=0.1, min_len=100):
+    n = len(yaw_angle_array)
+
+    bands = []
+    start = 0
+    band_sum = yaw_angle_array[0]
+
+    for i in range(1, n):
+        current_mean = band_sum / (i - start)
+        if abs(yaw_angle_array[i] - current_mean) > margin:
+            if (i - start) >= min_len:
+                bands.append((start, i - 1, current_mean))
+            start = i
+            band_sum = yaw_angle_array[i]
+        else:
+            band_sum += yaw_angle_array[i]
+
+    final_mean = band_sum / (n - start)
+    if (n - start) >= min_len:
+        bands.append((start, n - 1, final_mean))
+
+    return bands
+
+
 
 if __name__ == "__main__":
     pass
