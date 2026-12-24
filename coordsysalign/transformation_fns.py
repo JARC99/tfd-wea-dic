@@ -366,7 +366,7 @@ def correct_pitch_in_out_file(file_path_queue, pitch_angle, aoi_ids_near_center,
                 int(out_file_idx / len(pitch_angle) * 100)), end="")
         # return os.path.join(corrected_folder, os.path.basename(out_file))
 
-def find_all_yaw_bands(yaw_angle_array, margin=0.1, min_len=100):
+def find_all_yaw_bands(yaw_angle_array, margin=0.1, min_len=180):
     n = len(yaw_angle_array)
 
     bands = []
