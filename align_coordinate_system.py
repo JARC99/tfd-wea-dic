@@ -47,9 +47,9 @@ SUBSET_STEP = 2
 
 # Set the values of the boolean flags used to control the program flow.
 SAVE_OUTPUT_FLAG = False  # Save the transformed .out files / Don't save them
-SUBSET_FLAG = True  # Specify a subset of the complete raw .out file data set / Use the complete dataset
+SUBSET_FLAG = False  # Specify a subset of the complete raw .out file data set / Use the complete dataset
 
-INDIV_FRAME_ROTMAT_FLAG = False  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
+INDIV_FRAME_ROTMAT_FLAG = True  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
 
 BLADE_PITCH_CORR_FLAG = False  # Use a pitch angle time-series to eliminate the pitch angle of ech blade
 
@@ -98,7 +98,7 @@ if __name__ == "__main__":
     out_file_list = sorted(glob.glob(out_file_dir + "/*.out"))
 
     if SUBSET_FLAG:
-        subset_size = 2000  # int(input(f"Specify how many files should be considered (must be <= {len(out_file_list)}): "))
+        subset_size = 3000  # int(input(f"Specify how many files should be considered (must be <= {len(out_file_list)}): "))
         if subset_size <= len(out_file_list):
             out_file_list = out_file_list[:subset_size]
         else:
@@ -500,9 +500,9 @@ if __name__ == "__main__":
 
         yaw_band_list = find_all_yaw_bands(yaw_angle_data)
 
-        print("\r", f"Step 1.75/5: Found {len(yaw_band_list)} bands (min_len={100}, margin=±{0.1}°):")
+        print("\r", f"Step 1.75/5: Found {len(yaw_band_list)} yaw angle bands (min_len={100}, margin=±{0.1}°):")
         for idx, (b_start, b_end, b_mean) in enumerate(yaw_band_list):
-            print(f"  Band {idx}: frames {b_start}..{b_end} (n={b_end - b_start + 1}), mean={b_mean:.3f}°")
+            print(f"  Yaw Angle Band {idx}: frames {b_start}..{b_end} (n={b_end - b_start + 1}), mean={b_mean:.3f}°")
 
     else:
         yaw_band_list = [(0, len(out_file_list), 0)]
@@ -885,7 +885,7 @@ if __name__ == "__main__":
 
     # Rotate the coordinates of the AoIs mean position using the first frame rotation matrix.
     mean_position_array = np.dot(
-        rotation_matrix_f0, (mean_position_array - circle_center).T
+        rotation_matrix_f0, (mean_position_array - circle_center_list[0]).T
     ).T
 
     # Create an 3D array where you will store the rotation matrices around the x-axis for each individual AoI.
