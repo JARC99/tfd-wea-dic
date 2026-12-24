@@ -49,7 +49,7 @@ SUBSET_STEP = 2
 SAVE_OUTPUT_FLAG = False  # Save the transformed .out files / Don't save them
 SUBSET_FLAG = False  # Specify a subset of the complete raw .out file data set / Use the complete dataset
 
-INDIV_FRAME_ROTMAT_FLAG = True  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
+HYBRID_YAW_CORR_FLAG = True  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
 
 BLADE_PITCH_CORR_FLAG = False  # Use a pitch angle time-series to eliminate the pitch angle of ech blade
 
@@ -487,7 +487,8 @@ if __name__ == "__main__":
     # Divide the recording into sections of constant yaw
     # ------------------------------------------------------------------------------------------------------------------
 
-    if INDIV_FRAME_ROTMAT_FLAG:
+    banded_indices = []
+    if HYBRID_YAW_CORR_FLAG:
         yaw_angle_file = easygui.fileopenbox("Select the .mat file with the yaw angle time-series:")
         yaw_angle_data = scipy.io.loadmat(yaw_angle_file)
         yaw_angle_data = yaw_angle_data["yaw_wea"].flatten()
@@ -498,11 +499,14 @@ if __name__ == "__main__":
         else:
             pass
 
+        # yaw_angle_data = np.zeros(len(out_file_list))
+
         yaw_band_list = find_all_yaw_bands(yaw_angle_data)
 
         print("\r", f"Step 1.75/5: Found {len(yaw_band_list)} yaw angle bands (min_len={100}, margin=±{0.1}°):")
         for idx, (b_start, b_end, b_mean) in enumerate(yaw_band_list):
             print(f"  Yaw Angle Band {idx}: frames {b_start}..{b_end} (n={b_end - b_start + 1}), mean={b_mean:.3f}°")
+            banded_indices.extend(np.arange(b_start, b_end).tolist())
 
     else:
         yaw_band_list = [(0, len(out_file_list), 0)]
@@ -696,7 +700,7 @@ if __name__ == "__main__":
 
     failed_list = []
     rotation_matrix_list = []
-    if INDIV_FRAME_ROTMAT_FLAG:
+    if HYBRID_YAW_CORR_FLAG:
 
         shared_mem = SharedMemory(
             [
@@ -716,7 +720,7 @@ if __name__ == "__main__":
             worker = Process(
                 target=calculate_indiv_yaw_rotmat,
                 args=(file_path_queue, shared_mem, test_subsets_list, indices_of_inner_subsets, rot_x,
-                      mean_position_array, aoi_ids_near_center, out_file_list)
+                      mean_position_array, aoi_ids_near_center, out_file_list, banded_indices)
             )
             worker.start()
             workers.append(worker)
@@ -1108,7 +1112,7 @@ if __name__ == "__main__":
             f"RUN_NAME={TOR_RUN_NAME}\n"
             f"TOR_DZ_REF={TOR_DZ_REF}\nTOR_EXP_DZ={TOR_EXP_DZ}\nTOR_EXP_DY={TOR_EXP_DY}\n"
             f"TOR_EXP_SIGMA={TOR_EXP_SIGMA}\nTOR_DZ_MAX={TOR_DZ_MAX}\n"
-            f"INDIV_FRAME_ROTMAT_FLAG={INDIV_FRAME_ROTMAT_FLAG}\nBLADE_PITCH_CORR_FLAG={BLADE_PITCH_CORR_FLAG}\n"
+            f"INDIV_FRAME_ROTMAT_FLAG={HYBRID_YAW_CORR_FLAG}\nBLADE_PITCH_CORR_FLAG={BLADE_PITCH_CORR_FLAG}\n"
             f"SUBSET_STEP={SUBSET_STEP}\nN_TOR_POINT_PAIRS={N_TOR_POINT_PAIRS}\n"
             f"n_frames={n_frames}\nout_file_dir={out_file_dir}\n"
         )

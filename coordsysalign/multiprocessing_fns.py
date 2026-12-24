@@ -868,7 +868,7 @@ def process_out_files_mult_point_tor(file_path_queue, output_path1, output_path2
 
 
 def calculate_indiv_yaw_rotmat(file_path_queue, shared_memory: SharedMemory, test_subsets_list,
-                               indices_of_inner_subsets, rot_x, mean_position_array, aoi_ids_near_center, out_file_list):
+                               indices_of_inner_subsets, rot_x, mean_position_array, aoi_ids_near_center, out_file_list, banded_indices):
     dataset = VicDataSet()
 
     while True:
@@ -878,6 +878,10 @@ def calculate_indiv_yaw_rotmat(file_path_queue, shared_memory: SharedMemory, tes
             break
 
         out_file_idx, out_file = content
+
+        if out_file_idx in banded_indices:
+            shared_memory.put(out_file_idx, [np.nan])
+            continue
 
         if dataset.load(out_file) == False:
             print("Could not load data set\n")
