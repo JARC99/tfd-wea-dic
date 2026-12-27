@@ -49,7 +49,7 @@ SUBSET_STEP = 2
 SAVE_OUTPUT_FLAG = False  # Save the transformed .out files / Don't save them
 SUBSET_FLAG = False  # Specify a subset of the complete raw .out file data set / Use the complete dataset
 
-HYBRID_YAW_CORR_FLAG = False  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
+HYBRID_YAW_CORR_FLAG = True  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
 
 BLADE_PITCH_CORR_FLAG = False  # Use a pitch angle time-series to eliminate the pitch angle of ech blade
 
@@ -1174,7 +1174,7 @@ if __name__ == "__main__":
             file_path_queue,
             output_path1,
             output_path2,
-            -circle_center,  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
+            -circle_center_list[0],  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
             ave_rotation_matrix_list[0],
             rotation_matrix_list,
             aoi_ids_near_center,
@@ -1197,7 +1197,7 @@ if __name__ == "__main__":
             file_path_queue,
             output_path1,
             output_path2,
-            -circle_center,  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
+            -circle_center_list[0],  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
             rotation_matrix_list,
             aoi_ids_near_center,
             found_array_first_frame,
