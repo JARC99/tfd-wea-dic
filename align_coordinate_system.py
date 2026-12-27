@@ -49,7 +49,7 @@ SUBSET_STEP = 2
 SAVE_OUTPUT_FLAG = False  # Save the transformed .out files / Don't save them
 SUBSET_FLAG = False  # Specify a subset of the complete raw .out file data set / Use the complete dataset
 
-HYBRID_YAW_CORR_FLAG = True  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
+HYBRID_YAW_CORR_FLAG = False  # Transform each .out file with a rotation matrix calculated from its coordinates / Use an average rotation matrix for the whole data set
 
 BLADE_PITCH_CORR_FLAG = False  # Use a pitch angle time-series to eliminate the pitch angle of ech blade
 
@@ -98,7 +98,7 @@ if __name__ == "__main__":
     out_file_list = sorted(glob.glob(out_file_dir + "/*.out"))
 
     if SUBSET_FLAG:
-        subset_size = 3000  # int(input(f"Specify how many files should be considered (must be <= {len(out_file_list)}): "))
+        subset_size = int(input(f"Specify how many files should be considered (must be <= {len(out_file_list)}): "))
         if subset_size <= len(out_file_list):
             out_file_list = out_file_list[:subset_size]
         else:
@@ -537,7 +537,7 @@ if __name__ == "__main__":
 
     # Pre-allocate an array where the point's coordinates in every frame should be stored. If the chosen point is not
     # visible in a certain frame, nothing is stored.
-    coordinates_pt_trckd = np.zeros((len(out_file_list), 3), float)
+    coordinates_pt_trckd = np.full((len(out_file_list), 3), np.nan, dtype=float)
     file_counter = 0
     not_found_counter = 0
 
@@ -545,7 +545,7 @@ if __name__ == "__main__":
     for out_file in out_file_list:
         found_array, real_points = shared_mem.get()
         if found_array[0] == 1:
-            coordinates_pt_trckd[file_counter - not_found_counter] = real_points.copy()
+            coordinates_pt_trckd[file_counter] = real_points.copy()
         else:
             not_found_counter += 1
         file_counter = file_counter + 1
@@ -593,10 +593,10 @@ if __name__ == "__main__":
     circle_dir_list = []
     ave_rotation_matrix_list = []
 
-    coordinates_pt_trckd[0: file_counter - not_found_counter]
     for yaw_band in yaw_band_list:
         # AVERAGED: Slice the array to only consider the length of the array with valid coordinate values.
         coordinates_pt_trckd_yaw = coordinates_pt_trckd[yaw_band[0]:yaw_band[1] + 1]
+        coordinates_pt_trckd_yaw = coordinates_pt_trckd_yaw[~np.isnan(coordinates_pt_trckd_yaw).any(axis=1)]
 
         # Fit a 3D circle to the points found throughout the dataset.
         initial_guess = geom3d.Circle3D(np.mean(coordinates_pt_trckd_yaw, axis=0), [1, 0, 0], 7)
@@ -1091,10 +1091,12 @@ if __name__ == "__main__":
         )
 
     # If not existent already, create the folders needed to store the processed .out files.
-    if not os.path.isdir(out_file_dir + "/koordNachGL/"):
-        os.mkdir(out_file_dir + "/koordNachGL/")
-    if not os.path.isdir(out_file_dir + "/koordNachGL_noRot/"):
-        os.mkdir(out_file_dir + "/koordNachGL_noRot/")
+    if SAVE_OUTPUT_FLAG:
+        if not os.path.isdir(out_file_dir + "/koordNachGL/"):
+            os.mkdir(out_file_dir + "/koordNachGL/")
+        if not os.path.isdir(out_file_dir + "/koordNachGL_noRot/"):
+            os.mkdir(out_file_dir + "/koordNachGL_noRot/")
+
     if not os.path.isdir(out_file_dir + "/SchlagSchwenk/"):
         os.mkdir(out_file_dir + "/SchlagSchwenk/")
     if not os.path.isdir(out_file_dir + "/Torsion/"):
