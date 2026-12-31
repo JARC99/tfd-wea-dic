@@ -180,6 +180,85 @@ def calculate_circle_rotation_matrix_2(circle_direction, direction):
     return rotation_matrix
 
 
+def fit_circle_and_rotmat(points_xyz, circle_direction_f0, x_axis_alignment=1, rot_x=None):
+    """
+    Fit a 3D circle to valid points and return its center, normal direction, rotation matrix,
+    and sign-consistent reference direction.
+    """
+    valid = points_xyz[~np.isnan(points_xyz).any(axis=1)]
+    initial_guess = geom3d.Circle3D(np.mean(valid, axis=0), [1, 0, 0], 7)
+    circle = fit3d.circle3D_fit(valid, initial_guess=initial_guess)
+    center = circle.center
+    direction = circle.direction
+
+    if direction[-1] > 0:
+        direction = direction * -1
+    if direction[-1] * circle_direction_f0[-1] < 0:
+        circle_direction_f0 = circle_direction_f0 * -1
+
+    rot_mat = calculate_circle_rotation_matrix(direction, x_axis_alignment)
+    if rot_x is not None:
+        rot_mat = np.matmul(rot_x, rot_mat)
+    return center, direction, rot_mat, circle_direction_f0
+
+
+def select_torsion_pairs(
+    local_coords,
+    sigma,
+    visible_count,
+    n_pairs,
+    dz_max=None,
+    dz_ref=20.0,
+    exp_dz=2.0,
+    exp_dy=2.0,
+    exp_sigma=8.0,
+):
+    """
+    Select disjoint point pairs within an AoI for torsion calculation based on
+    chord separation, radial offset, measurement uncertainty, and visibility.
+    """
+    local_coords = np.asarray(local_coords, float)
+    sigma = np.asarray(sigma, float)
+    visible_count = np.asarray(visible_count, float)
+
+    n = len(local_coords)
+    empty = (np.empty((0, 2), int), np.empty(0), np.empty(0), np.empty(0))
+    if n < 2:
+        return empty
+
+    ii, jj = np.triu_indices(n, k=1)
+    dz = np.abs(local_coords[ii, 2] - local_coords[jj, 2])
+
+    if dz_max is not None:
+        keep = dz <= dz_max
+        ii, jj, dz = ii[keep], jj[keep], dz[keep]
+        if len(ii) == 0:
+            return empty
+
+    dy = np.abs(local_coords[ii, 1] - local_coords[jj, 1])
+
+    w_sigma = (sigma + 1.0) ** exp_sigma
+    cost = (1.0 + (dz / dz_ref) ** exp_dz) / (dy + 1.0) ** exp_dy
+    cost *= w_sigma[ii] + w_sigma[jj]
+    cost *= 2.0 * np.max(visible_count) / (visible_count[ii] + visible_count[jj])
+
+    order = np.argsort(cost, kind="stable")
+    used = np.zeros(n, bool)
+    selected = []
+    for k in order:
+        a, b = ii[k], jj[k]
+        if used[a] or used[b]:
+            continue
+        used[a] = used[b] = True
+        selected.append(k)
+        if len(selected) == n_pairs:
+            break
+
+    selected = np.array(selected, int)
+    pairs = np.column_stack((ii[selected], jj[selected]))
+    return pairs, cost[selected], dz[selected], dy[selected]
+
+
 def residuals(params, points):
     p0 = params[0:3]
     a = params[3:6]
@@ -242,20 +321,6 @@ def find_blade_axis2(hub_points, tip_points):
 
     initial_guess = geom3d.Cylinder(anchor_point=mean_pt, radius=init_radius, direction=init_axis)
     fitted_cyl = fit3d.cylinder_fit(hub_points, initial_guess)
-    # res = least_squares(residuals, [*mean_pt, *init_axis, init_radius], args=(hub_points,))
-
-    # p0 = res.x[0:3]
-    # axis_dir = res.x[3:6] / np.linalg.norm(res.x[3:6])
-    # radius = abs(res.x[6])
-    #
-    # # Adjust center point and height along axis bounds
-    # proj = np.dot(hub_points - p0, axis_dir)
-    # h_min, h_max = np.min(proj), np.max(proj)
-    #
-    # if np.abs(h_min) > np.abs(h_max):
-    #     h_min, h_max = h_max, h_min
-    # else:
-    #     pass
 
     blade_base = fitted_cyl.anchor_point
     blade_axis = fitted_cyl.direction
@@ -364,7 +429,7 @@ def correct_pitch_in_out_file(file_path_queue, pitch_angle, aoi_ids_near_center,
         print(
             "\r", "Step 1.5/5: Remove pitch angle from the individual blades... {0} % ".format(
                 int(out_file_idx / len(pitch_angle) * 100)), end="")
-        # return os.path.join(corrected_folder, os.path.basename(out_file))
+
 
 def find_all_yaw_bands(yaw_angle_array, margin=0.1, min_len=180):
     n = len(yaw_angle_array)
@@ -388,8 +453,3 @@ def find_all_yaw_bands(yaw_angle_array, margin=0.1, min_len=180):
         bands.append((start, n - 1, final_mean))
 
     return bands
-
-
-
-if __name__ == "__main__":
-    pass

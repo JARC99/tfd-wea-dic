@@ -24,8 +24,10 @@ from coordsysalign.multiprocessing_fns import (
 )
 from coordsysalign.transformation_fns import (
     calculate_circle_rotation_matrix,
-    find_x_rotation_matrix, correct_pitch_in_out_file,
+    find_x_rotation_matrix,
+    correct_pitch_in_out_file,
     find_all_yaw_bands,
+    fit_circle_and_rotmat,
 )
 from geomfitty import fit3d, geom3d
 
@@ -192,7 +194,7 @@ if __name__ == "__main__":
 
             # Compute the distance traveled between the last and the current frame
             distance[indices_found_2f] = (
-                    distance + np.linalg.norm(last_coordinates - coordinates_pt_trckd, axis=1)
+                distance + np.linalg.norm(last_coordinates - coordinates_pt_trckd, axis=1)
             )[indices_found_2f]
 
             # Prepare the last_coordinates and found_last_time arrays for the next loop of calculations
@@ -502,14 +504,24 @@ if __name__ == "__main__":
         # yaw_angle_data = np.zeros(len(out_file_list))
 
         yaw_band_list = find_all_yaw_bands(yaw_angle_data)
+        if not yaw_band_list:
+            yaw_band_list = [(0, len(out_file_list) - 1, 0.0)]
 
-        print("\r", f"Step 1.75/5: Found {len(yaw_band_list)} yaw angle bands (min_len={100}, margin=±{0.1}°):")
+        print("\r", f"Step 1.75/5: Found {len(yaw_band_list)} yaw angle bands (min_len={180}, margin=+-{0.1} deg):")
         for idx, (b_start, b_end, b_mean) in enumerate(yaw_band_list):
-            print(f"  Yaw Angle Band {idx}: frames {b_start}..{b_end} (n={b_end - b_start + 1}), mean={b_mean:.3f}°")
-            banded_indices.extend(np.arange(b_start, b_end).tolist())
+            b_end_clamped = min(b_end, n_frames - 1)
+            print(f"  Yaw Angle Band {idx}: frames {b_start}..{b_end_clamped} (n={b_end_clamped - b_start + 1}), mean={b_mean:.3f} deg")
+            banded_indices.extend(np.arange(b_start, b_end_clamped + 1).tolist())
 
     else:
-        yaw_band_list = [(0, len(out_file_list), 0)]
+        yaw_band_list = [(0, len(out_file_list) - 1, 0.0)]
+
+    banded_mask = np.zeros(n_frames, dtype=bool)
+    for b_start, b_end, _ in yaw_band_list:
+        b_end_clamped = min(b_end, n_frames - 1)
+        if b_start <= b_end_clamped:
+            banded_mask[b_start:b_end_clamped + 1] = True
+    transition_frame_indices = np.flatnonzero(~banded_mask)
 
     # ------------------------------------------------------------------------------------------------------------------
     # Compute the reference circle
@@ -589,35 +601,26 @@ if __name__ == "__main__":
     circle_center_f0 = circle_f0.center
     circle_direction_f0 = circle_f0.direction
 
+    # Full-dataset circle fit for SchlagSchwenk / reference alignment (isolated from HYBRID_YAW_CORR_FLAG).
+    circle_center_full, circle_dir_full, ave_rotmat_full_base, circle_direction_f0 = fit_circle_and_rotmat(
+        coordinates_pt_trckd, circle_direction_f0, x_axis_alignment=1
+    )
+
     circle_center_list = []
     circle_dir_list = []
     ave_rotation_matrix_list = []
 
     for yaw_band in yaw_band_list:
         # AVERAGED: Slice the array to only consider the length of the array with valid coordinate values.
-        coordinates_pt_trckd_yaw = coordinates_pt_trckd[yaw_band[0]:yaw_band[1] + 1]
-        coordinates_pt_trckd_yaw = coordinates_pt_trckd_yaw[~np.isnan(coordinates_pt_trckd_yaw).any(axis=1)]
-
-        # Fit a 3D circle to the points found throughout the dataset.
-        initial_guess = geom3d.Circle3D(np.mean(coordinates_pt_trckd_yaw, axis=0), [1, 0, 0], 7)
-        circle = fit3d.circle3D_fit(coordinates_pt_trckd_yaw, initial_guess=initial_guess)
-        circle_center = circle.center
-        circle_direction = circle.direction
-
-        # Verify that the circle's x-axis points in the correct direction. If not, flip the vector.
-        if circle_direction[-1] > 0:
-            circle_direction = circle_direction * -1
-
-        if circle_direction[-1] * circle_direction_f0[-1] < 0:
-            circle_direction_f0 = circle_direction_f0 * -1
-        else:
-            pass
-
-        circle_center_list.append(circle_center)
-        circle_dir_list.append(circle_direction)
-
-        # Calculate the needed rotation matrix to bring the rotor into the y-z plane based on the averaged circle.
-        ave_rotation_matrix_list.append(calculate_circle_rotation_matrix(circle_direction, 1))
+        b_start = min(yaw_band[0], n_frames - 1)
+        b_end = min(yaw_band[1], n_frames - 1)
+        pts_band = coordinates_pt_trckd[b_start:b_end + 1]
+        c_center, c_dir, c_rot, circle_direction_f0 = fit_circle_and_rotmat(
+            pts_band, circle_direction_f0, x_axis_alignment=1
+        )
+        circle_center_list.append(c_center)
+        circle_dir_list.append(c_dir)
+        ave_rotation_matrix_list.append(c_rot)
 
     # Plot the computed geometries (i.e. the averaged circle and that of the first frame).
     fig2 = plt.figure(figsize=(10, 10))
@@ -638,20 +641,18 @@ if __name__ == "__main__":
     # ------------------------------------------------------------------------------------------------------------------
 
     # Center and rotate the found rotor points so the rotor is on the y-z plane.
-    coordinates_temp = np.matmul(ave_rotation_matrix_list[0], (
-            coordinates_pt_trckd[yaw_band_list[0][0]:yaw_band_list[0][1] + 1] - circle_center_list[0]).T).T
+    coordinates_temp = np.matmul(
+        ave_rotmat_full_base, (coordinates_pt_trckd - circle_center_full).T
+    ).T
+    valid_temp = coordinates_temp[~np.isnan(coordinates_temp).any(axis=1)]
 
     # TODO: Verify that the obtained rotation is in the correct direction (this is probably not needed anymore).
-    direction_array = np.zeros((len(coordinates_temp) - 1), np.int8)
-    for i in range(len(coordinates_temp) - 1):
-        pt = coordinates_temp[i]
-        v0 = pt - coordinates_temp[i - 1]
+    direction_array = np.zeros((max(len(valid_temp) - 1, 1)), np.int8)
+    for i in range(len(valid_temp) - 1):
+        pt = valid_temp[i]
+        v0 = pt - valid_temp[i - 1]
         c = np.cross(pt, v0)
-
-    if c[0] < 0:
-        direction_array[i] = -1
-    else:
-        direction_array[i] = 1
+        direction_array[i] = -1 if c[0] < 0 else 1
 
     if np.mean(direction_array > 0):
         x_axis_alignment = 1
@@ -659,12 +660,13 @@ if __name__ == "__main__":
         x_axis_alignment = -1
 
     # Invert the x-axis if the rotation direction was found to be incorrect.
-    for idx, ave_rotation_matrix in enumerate(ave_rotation_matrix_list):
-        ave_rotation_matrix_list[idx] = calculate_circle_rotation_matrix(circle_dir_list[idx], x_axis_alignment)
+    ave_rotmat_full_base = calculate_circle_rotation_matrix(circle_dir_full, x_axis_alignment)
+    for idx, c_dir in enumerate(circle_dir_list):
+        ave_rotation_matrix_list[idx] = calculate_circle_rotation_matrix(c_dir, x_axis_alignment)
 
     # Calculate the needed rotation around the x-axis, so that Blade A is always at 12:00.
     most_moved_point = np.dot(
-        ave_rotation_matrix_list[0], (coordinates_f0[index_most_movement] - circle_center_list[0]).T
+        ave_rotmat_full_base, (coordinates_f0[index_most_movement] - circle_center_full).T
     ).T
     most_moved_point_blade = blade_number_of_aoi[aoi_number_f0[index_most_movement]]
 
@@ -689,6 +691,8 @@ if __name__ == "__main__":
         ]
     )
 
+    ave_rotation_matrix_full = np.matmul(rot_x, ave_rotmat_full_base)
+
     for idx, ave_rotation_matrix in enumerate(ave_rotation_matrix_list):
         ave_rotation_matrix_list[idx] = np.matmul(rot_x, ave_rotation_matrix)
 
@@ -700,13 +704,11 @@ if __name__ == "__main__":
 
     failed_list = []
     rotation_matrix_list = []
-    if HYBRID_YAW_CORR_FLAG:
+    indiv_center_list = []
+    translation_vector_list = np.tile(-np.asarray(circle_center_full, dtype=float), (n_frames, 1))
 
-        shared_mem = SharedMemory(
-            [
-                ave_rotation_matrix_list[0],
-            ]
-        )
+    if HYBRID_YAW_CORR_FLAG:
+        shared_mem = SharedMemory([ave_rotation_matrix_list[0], np.zeros(3, dtype=float)])
 
         file_path_queue = Queue(maxsize=30)
 
@@ -719,26 +721,50 @@ if __name__ == "__main__":
         for _ in range(N_PROCESSES):
             worker = Process(
                 target=calculate_indiv_yaw_rotmat,
-                args=(file_path_queue, shared_mem, test_subsets_list, indices_of_inner_subsets, rot_x,
-                      mean_position_array, aoi_ids_near_center, out_file_list, banded_indices)
+                args=(
+                    file_path_queue,
+                    shared_mem,
+                    test_subsets_list,
+                    indices_of_inner_subsets,
+                    rot_x,
+                    mean_position_array,
+                    aoi_ids_near_center,
+                    out_file_list,
+                    banded_indices,
+                ),
             )
             worker.start()
             workers.append(worker)
 
-        for idx in range(len(out_file_list)):
-            rotation_matrix_current = shared_mem.get()[0]
-            rotation_matrix_list.append(rotation_matrix_current)
+        for _ in range(len(out_file_list)):
+            rot_curr, center_curr = shared_mem.get()
+            rotation_matrix_list.append(rot_curr)
+            indiv_center_list.append(center_curr)
 
         put_to_queue_process.join()
         for worker in workers:
             worker.join()
 
-        for idx, ave_rotation_matrix in enumerate(ave_rotation_matrix_list):
-            yaw_band_start = yaw_band_list[idx][0]
-            yaw_band_end = yaw_band_list[idx][1]
+        rotation_matrix_list = [
+            ave_rotation_matrix_full if (np.ndim(m) != 2 or np.isnan(m).any()) else m
+            for m in rotation_matrix_list
+        ]
 
-            rotation_matrix_list[yaw_band_start:yaw_band_end + 1] = [ave_rotation_matrix] * (
-                    yaw_band_end - yaw_band_start + 1)
+        # Transition frames: use individually fitted circle centers where valid.
+        for frame_idx, center_curr in enumerate(indiv_center_list):
+            if np.ndim(center_curr) == 1 and len(center_curr) == 3 and not np.isnan(center_curr).any():
+                translation_vector_list[frame_idx] = -np.asarray(center_curr, dtype=float)
+
+        # Banded frames: use per-band rotation matrix and per-band circle center.
+        for idx, ave_rotation_matrix in enumerate(ave_rotation_matrix_list):
+            yaw_band_start, yaw_band_end, _ = yaw_band_list[idx]
+            yaw_band_end_clamped = min(yaw_band_end, n_frames - 1)
+            rotation_matrix_list[yaw_band_start:yaw_band_end_clamped + 1] = [ave_rotation_matrix] * (
+                yaw_band_end_clamped - yaw_band_start + 1
+            )
+            band_center = np.asarray(circle_center_list[idx], dtype=float)
+            if band_center.shape == (3,) and not np.isnan(band_center).any():
+                translation_vector_list[yaw_band_start:yaw_band_end_clamped + 1] = -band_center
 
         rotation_matrix_list = np.array(rotation_matrix_list)
         # circle_center = circle_center_f0
@@ -746,15 +772,14 @@ if __name__ == "__main__":
         print("\r", "Step 3.5/5: Calculate individual rotation matrices to correct yaw...  100 %")
 
     else:
+        rotation_matrix_list = np.array([ave_rotation_matrix_full] * len(out_file_list))
 
-        rotation_matrix_list = [ave_rotation_matrix_list[0]] * len(
-            out_file_list
-        )
-
-    rotation_matrix_f0 = ave_rotation_matrix_list[0]  # rotation_matrix_list[0]
+    rotation_matrix_f0 = ave_rotation_matrix_full  # rotation_matrix_list[0]
 
     # Rotate the points obtained from all the frame to visualize them.
-    coordinates_pt_trckd = np.dot(ave_rotation_matrix_list[0], (coordinates_pt_trckd - circle_center_list[0]).T).T
+    coordinates_pt_trckd = np.dot(
+        ave_rotation_matrix_full, (coordinates_pt_trckd - circle_center_full).T
+    ).T
 
     # Plot the reference circles after applying the coordinate transformations.
     fig3 = plt.figure(figsize=(10, 10))
@@ -770,7 +795,6 @@ if __name__ == "__main__":
     ax3 = plt.gca()
     ax3.legend()
     ax3.set_aspect("equal")
-
 
     # ------------------------------------------------------------------------------------------------------------------
     # Find a pair of points for each AoI for the torsion calculation
@@ -877,7 +901,6 @@ if __name__ == "__main__":
         pairs = np.column_stack((ii[selected], jj[selected]))
         return pairs, cost[selected], dz[selected], dy[selected]
 
-
     print(
         "\r",
         "Step 4/5: Search points for the rotor blade torsion calculation...",
@@ -885,11 +908,13 @@ if __name__ == "__main__":
     )
 
     # Center and rotate the coordinate points of all the points read from the first .out file.
-    coordinates_f0 = np.dot(ave_rotation_matrix_list[0], (coordinates_f0 - circle_center_list[0]).T).T
+    coordinates_f0 = np.dot(
+        ave_rotation_matrix_full, (coordinates_f0 - circle_center_full).T
+    ).T
 
     # Rotate the coordinates of the AoIs mean position using the first frame rotation matrix.
     mean_position_array = np.dot(
-        rotation_matrix_f0, (mean_position_array - circle_center_list[0]).T
+        rotation_matrix_f0, (mean_position_array - circle_center_full).T
     ).T
 
     # Create an 3D array where you will store the rotation matrices around the x-axis for each individual AoI.
@@ -1061,8 +1086,8 @@ if __name__ == "__main__":
     found_array_first_frame = found_array_f0[indices_of_inner_subsets]
     coordinates_first_frame = coordinates_f0[indices_of_inner_subsets]
     coordinates_first_frame = np.dot(
-        rotation_matrix_f0, (coordinates_first_frame - circle_center).T
-        # FIXME TODO: Aquí también cambié el circle center
+        rotation_matrix_f0, (coordinates_first_frame - circle_center_full).T
+        # FIXME TODO: Aquí también cambié el circle center (now using full-dataset circle_center_full)
     ).T
 
     print("\r", "Step 5/5: Store adjusted measurement points...", end="")
@@ -1126,6 +1151,12 @@ if __name__ == "__main__":
     np.save(output_path4 + "tor_pair_ratio.npy", tor_pair_ratio)
     pd.DataFrame(pair_info_rows).to_csv(output_path4 + "pair_info.csv", sep=";", decimal=",", index=False)
 
+    # Export only the transition yaw frame indices.
+    pd.DataFrame({"frame_index": transition_frame_indices.astype(int)}).to_csv(
+        output_path4 + "yaw_transition_frames.csv",
+        index=False,
+    )
+
     # Store for each AoI a single point in a separate in a .csv file.
 
     interesting_subsets_id_vicpy = np.empty((len(interesting_subsets), 2 * N_TOR_POINT_PAIRS + 1), int)
@@ -1165,53 +1196,30 @@ if __name__ == "__main__":
     # Create Semaphore object to monitor the processing progress.
     semaphore = Semaphore(0)
 
-    # Two versions of process_out_files_mult_point_tor exist in coordsysalign: the old one with 13 arguments (used for
-    # run S1 of the parameter study) and the new one with 16 (additionally rotation_matrix_ave, BLADE_PITCH_CORR_FLAG
-    # and wo_pitch_out_file_list). The arguments are chosen to match the version that is actually imported.
-    n_params_process_fn = len(inspect.signature(process_out_files_mult_point_tor).parameters)
-    if n_params_process_fn == 16:
-        process_fn_args = (
-            file_path_queue,
-            output_path1,
-            output_path2,
-            -circle_center_list[0],  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
-            ave_rotation_matrix_list[0],
-            rotation_matrix_list,
-            aoi_ids_near_center,
-            found_array_first_frame,
-            coordinates_first_frame,
-            shared_mem,
-            interesting_subsets_id_vicpy,
-            variables_export_name_out_file,
-            BLADE_PITCH_CORR_FLAG,
-            wo_pitch_out_file_list,
-            N_TOR_POINT_PAIRS,
-            SAVE_OUTPUT_FLAG,
-        )
-    elif n_params_process_fn == 13:
-        assert not BLADE_PITCH_CORR_FLAG, (
-            "The imported (old) process_out_files_mult_point_tor does not support the pitch correction. "
-            "Set BLADE_PITCH_CORR_FLAG = False or use the new coordsysalign version."
-        )
-        process_fn_args = (
-            file_path_queue,
-            output_path1,
-            output_path2,
-            -circle_center_list[0],  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER
-            rotation_matrix_list,
-            aoi_ids_near_center,
-            found_array_first_frame,
-            coordinates_first_frame,
-            shared_mem,
-            interesting_subsets_id_vicpy,
-            variables_export_name_out_file,
-            N_TOR_POINT_PAIRS,
-            SAVE_OUTPUT_FLAG,
-        )
-    else:
-        raise RuntimeError(
-            f"Unknown version of process_out_files_mult_point_tor with {n_params_process_fn} arguments."
-        )
+    # Updated coordsysalign version with 17 arguments (including rotation_matrix_ave, BLADE_PITCH_CORR_FLAG,
+    # wo_pitch_out_file_list, and translation_vector_list).
+    assert "translation_vector_list" in inspect.signature(process_out_files_mult_point_tor).parameters, (
+        "Imported coordsysalign.process_out_files_mult_point_tor must accept translation_vector_list."
+    )
+    process_fn_args = (
+        file_path_queue,
+        output_path1,
+        output_path2,
+        -circle_center_full,  # FIXME TODO AQUÍ TAMBIÉN CAMBIÉ EL CIRCLE CENTER (now using full-dataset circle_center_full)
+        ave_rotation_matrix_full,
+        rotation_matrix_list,
+        aoi_ids_near_center,
+        found_array_first_frame,
+        coordinates_first_frame,
+        shared_mem,
+        interesting_subsets_id_vicpy,
+        variables_export_name_out_file,
+        BLADE_PITCH_CORR_FLAG,
+        wo_pitch_out_file_list,
+        N_TOR_POINT_PAIRS,
+        SAVE_OUTPUT_FLAG,
+        translation_vector_list,
+    )
 
     workers = []
     for _ in range(N_PROCESSES):
